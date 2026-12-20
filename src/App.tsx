@@ -89,6 +89,7 @@ export default function App() {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [storagePersisted, setStoragePersisted] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [vocabError, setVocabError] = useState(false);
 
   const setTab = useCallback((nextTab: NavTab) => {
     setTabState(nextTab);
@@ -129,24 +130,30 @@ export default function App() {
     };
   }, []);
 
-  // Lazy-load unified 5,540-word IELTS bank (IELTS_3 + 雅思词汇真经 22 章)
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/data/vocab.json?v=5540')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: VocabWord[] | null) => {
-        if (!cancelled && Array.isArray(data) && data.length > 0) {
+  // Load unified 5,540-word IELTS bank via Vite content-hashed chunk (immune to SW/redirect/query bugs!)
+  const loadFullVocab = useCallback(() => {
+    setVocabLoading(true);
+    setVocabError(false);
+    import('./data/vocab.json')
+      .then((mod) => {
+        const data = (mod.default ?? mod) as unknown as VocabWord[];
+        if (Array.isArray(data) && data.length > 0) {
           setWords(data);
+        } else {
+          setVocabError(true);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        setVocabError(true);
+      })
       .finally(() => {
-        if (!cancelled) setVocabLoading(false);
+        setVocabLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    loadFullVocab();
+  }, [loadFullVocab]);
 
   const handleStartLesson = useCallback(
     (lesson: PathLesson) => {
@@ -568,6 +575,8 @@ export default function App() {
           <VocabBankView
             words={words}
             loading={vocabLoading}
+            loadError={vocabError}
+            onRetryLoad={loadFullVocab}
             progress={progress}
             onStartThemeQuiz={handleStartThemeQuiz}
             onToggleStar={handleToggleStar}

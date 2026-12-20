@@ -42,23 +42,29 @@ interface OpenBanksViewProps {
 export function OpenBanksView({ onStartQuiz }: OpenBanksViewProps) {
   const [entries, setEntries] = useState<OpenBankEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [kindFilter, setKindFilter] = useState<'all' | 'reading' | 'listening'>('all');
   const [packFilter, setPackFilter] = useState('全部套卷');
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/data/open_banks.json?v=226')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data: OpenBankEntry[]) => {
-        if (!cancelled && Array.isArray(data)) setEntries(data);
+  const loadBanks = () => {
+    setLoading(true);
+    setLoadError(false);
+    import('../data/open_banks.json')
+      .then((mod) => {
+        const data = (mod.default ?? mod) as unknown as OpenBankEntry[];
+        if (Array.isArray(data)) setEntries(data);
+        else setLoadError(true);
       })
-      .catch(() => {})
+      .catch(() => {
+        setLoadError(true);
+      })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
+  };
+
+  useEffect(() => {
+    loadBanks();
   }, []);
 
   const packs = useMemo(() => {
@@ -184,6 +190,15 @@ export function OpenBanksView({ onStartQuiz }: OpenBanksViewProps) {
       {loading && (
         <div className="duo-card p-8 text-center text-sm font-bold text-[#64748B]">
           正在加载开源公开题库（226 道真题风模考题）…
+        </div>
+      )}
+
+      {!loading && loadError && (
+        <div className="duo-card flex flex-wrap items-center justify-between gap-3 border-[#FFB8BA] bg-[#FFF5F5] p-5">
+          <span className="text-sm font-extrabold text-[#B91C1C]">开源题库加载失败，请检查网络后重试。</span>
+          <button type="button" onClick={loadBanks} className="duo-btn duo-btn-red px-4 py-2 text-xs">
+            重新加载
+          </button>
         </div>
       )}
 

@@ -25,6 +25,8 @@ import { MorphemeCard } from './MorphemeCard';
 interface VocabBankViewProps {
   words: VocabWord[];
   loading: boolean;
+  loadError?: boolean;
+  onRetryLoad?: () => void;
   progress: UserProgress;
   onStartThemeQuiz: (theme: string) => void;
   onToggleStar: (wordKey: string) => void;
@@ -70,6 +72,8 @@ function maskWordInSentence(sentence: string, word: string): string {
 export function VocabBankView({
   words,
   loading,
+  loadError,
+  onRetryLoad,
   progress,
   onStartThemeQuiz,
   onToggleStar,
@@ -275,7 +279,9 @@ export function VocabBankView({
             <BookOpen className="h-3 w-3" /> 雅思全能词库
           </span>
           <h1 className="mt-1.5 text-xl font-black text-[#1E293B] md:text-2xl">
-            {words.length.toLocaleString()} 个雅思词 · 真经 22 章全整合
+            {loading && words.length <= 120
+              ? '正在载入 5,540 词全库…'
+              : `${words.length.toLocaleString()} 个雅思词 · 真经 22 章全整合`}
           </h1>
           <p className="mt-0.5 text-xs font-bold text-[#64748B] md:text-sm">
             已掌握 {masteredCount} 词 · 切换题材与拼写进度自动记忆保存
@@ -399,6 +405,21 @@ export function VocabBankView({
       {loading && (
         <div className="duo-card p-6 text-center text-sm font-bold text-[#64748B]">
           正在加载完整 5,540 词库…
+        </div>
+      )}
+
+      {!loading && loadError && onRetryLoad && (
+        <div className="duo-card flex flex-wrap items-center justify-between gap-3 border-[#FFB8BA] bg-[#FFF5F5] p-4">
+          <span className="text-xs font-extrabold text-[#B91C1C]">
+            完整 5,540 词库加载未完成，当前暂显示 120 个核心预览词。
+          </span>
+          <button
+            type="button"
+            onClick={onRetryLoad}
+            className="duo-btn duo-btn-red px-4 py-2 text-xs"
+          >
+            点击重试加载
+          </button>
         </div>
       )}
 
