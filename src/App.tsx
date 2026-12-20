@@ -376,11 +376,63 @@ export default function App() {
   }, []);
 
   const handleRecordWordResult = useCallback(
-    (wordKey: string, isCorrect: boolean, xpIfCorrect = 3) => {
+    (wordKey: string, isCorrect: boolean, xpIfCorrect = 3, wordObj?: VocabWord) => {
       setProgress((prev) => {
         const nextWordProgress = updateWordProgress(prev.wordProgress, wordKey, isCorrect);
-        const withWord: UserProgress = { ...prev, wordProgress: nextWordProgress };
-        return isCorrect && xpIfCorrect > 0 ? addXpAndStreak(withWord, xpIfCorrect, 0) : withWord;
+        let next: UserProgress = { ...prev, wordProgress: nextWordProgress };
+        if (isCorrect && xpIfCorrect > 0) {
+          next = addXpAndStreak(next, xpIfCorrect, 0);
+        }
+        // Mirror word-spelling results into the permanent Mistake Book!
+        if (wordObj) {
+          const exId = `dict-word-${wordObj.w.toLowerCase().trim()}`;
+          if (isCorrect) {
+            const hit = next.mistakes.find((m) => m.id === exId);
+            if (hit) {
+              next = {
+                ...next,
+                mistakes: next.mistakes.filter((m) => m.id !== exId),
+                resolvedMistakes: archiveResolvedMistake(next.resolvedMistakes || [], hit),
+              };
+            }
+          } else {
+            const prevResolved = next.resolvedMistakes || [];
+            const exItem: ExerciseItem = {
+              id: exId,
+              kind: 'vocab-spell',
+              badge: `词库拼写 · ${wordObj.t}`,
+              prompt: wordObj.m,
+              promptSub: `${wordObj.p} · 共 ${wordObj.w.length} 个字母`,
+              audioText: wordObj.w,
+              audioAccent: next.settings.accent,
+              answer: wordObj.w,
+              acceptedAnswers: [wordObj.w.toLowerCase()],
+              explanation: wordObj.ex
+                ? `正确拼写：${wordObj.w}\n例句：${wordObj.ex}${wordObj.exCn ? `\n译文：${wordObj.exCn}` : ''}`
+                : `正确拼写：${wordObj.w}（${wordObj.m}）`,
+              sourceLabel: wordObj.t,
+              wordRef: wordObj,
+            };
+            next = {
+              ...next,
+              mistakes: upsertMistake(
+                next.mistakes,
+                {
+                  id: exId,
+                  kind: 'vocab-spell',
+                  prompt: wordObj.m,
+                  answer: wordObj.w,
+                  explanation: exItem.explanation,
+                  addedAt: Date.now(),
+                  item: exItem,
+                },
+                prevResolved,
+              ),
+              resolvedMistakes: prevResolved.filter((m) => m.id !== exId),
+            };
+          }
+        }
+        return next;
       });
     },
     [],
@@ -524,7 +576,11 @@ export default function App() {
           />
         )}
         {tab === 'dictation' && (
-          <DictationView progress={progress} onAddXp={handleAddXp} />
+          <DictationView
+            progress={progress}
+            onAddXp={handleAddXp}
+            onAnswerResult={handleAnswerResult}
+          />
         )}
         {tab === 'listening' && (
           <ListeningView

@@ -28,7 +28,7 @@ interface VocabBankViewProps {
   progress: UserProgress;
   onStartThemeQuiz: (theme: string) => void;
   onToggleStar: (wordKey: string) => void;
-  onRecordWordResult: (wordKey: string, isCorrect: boolean, xpIfCorrect?: number) => void;
+  onRecordWordResult: (wordKey: string, isCorrect: boolean, xpIfCorrect?: number, wordObj?: VocabWord) => void;
   onUpdateMemory: (patch: {
     vocabTheme?: string;
     vocabStatusFilter?: VocabStatusFilter;
@@ -202,7 +202,7 @@ export function VocabBankView({
     if (!curSpellWord || spellStatus !== 'idle' || !typed.trim()) return;
     const ok = normalizeText(typed) === normalizeText(curSpellWord.w);
     setSessionTotalCount((c) => c + 1);
-    onRecordWordResult(curSpellWord.w.toLowerCase(), ok, 3);
+    onRecordWordResult(curSpellWord.w.toLowerCase(), ok, 3, curSpellWord);
     if (ok) {
       setSpellStatus('correct');
       setSessionRightCount((c) => c + 1);
@@ -225,7 +225,7 @@ export function VocabBankView({
     if (!curSpellWord || spellStatus !== 'idle') return;
     setSpellStatus('wrong');
     setSessionTotalCount((c) => c + 1);
-    onRecordWordResult(curSpellWord.w.toLowerCase(), false, 0);
+    onRecordWordResult(curSpellWord.w.toLowerCase(), false, 0, curSpellWord);
     playSfx('wrong', progress.settings.soundEnabled);
     if (!onlyWrongRound) {
       setSessionWrongWords((prev) =>

@@ -21,9 +21,10 @@ import listening179Data from '../data/listening179.json';
 import reading538Data from '../data/reading538.json';
 import writing100Data from '../data/writing100.json';
 import spellingUKUSData from '../data/spellingUKUS.json';
-import { UserProgress } from '../types';
+import { ExerciseItem, UserProgress } from '../types';
 import { playAudioUrl, playWordAudio, stopSpeech } from '../utils/audio';
 import {
+  checkAnswer,
   computeSpellingDiff,
   Listening179Item,
   normalizeText,
@@ -118,11 +119,12 @@ const TOTAL_DICTATION_WORDS = ALL_DICTATION_PACKS.reduce((sum, p) => sum + p.ent
 interface DictationViewProps {
   progress: UserProgress;
   onAddXp: (xp: number) => void;
+  onAnswerResult: (item: ExerciseItem, isCorrect: boolean) => void;
 }
 
 type Mode = 'packs' | 'word-drill' | 'sentence-drill';
 
-export function DictationView({ progress, onAddXp }: DictationViewProps) {
+export function DictationView({ progress, onAddXp, onAnswerResult }: DictationViewProps) {
   const [mode, setMode] = useState<Mode>('packs');
   const [activePack, setActivePack] = useState<ExtendedPack | null>(null);
   const [packGroup, setPackGroup] = useState<'all' | 'scene' | 'l179' | 'r538'>('all');
@@ -211,9 +213,41 @@ export function DictationView({ progress, onAddXp }: DictationViewProps) {
     setMode('word-drill');
   };
 
+  const makeWordExercise = (entry: DictationEntry): ExerciseItem => ({
+    id: `dict-word-${entry.word.toLowerCase().trim()}`,
+    kind: 'vocab-spell',
+    badge: `听写 · ${activePack?.title || '拼写'}`,
+    prompt: entry.cn,
+    promptSub: `共 ${entry.word.length} 个字母`,
+    audioText: entry.word,
+    audioAccent: accent,
+    answer: entry.word,
+    acceptedAnswers: [entry.word.toLowerCase()],
+    hint: `首尾提示：${entry.word[0]}${'_'.repeat(Math.min(6, Math.max(2, entry.word.length - 2)))}${entry.word.length > 1 ? entry.word[entry.word.length - 1] : ''}`,
+    explanation: `正确拼写：${entry.word}（${entry.cn}）${entry.tip ? `\n提示：${entry.tip}` : ''}`,
+    sourceLabel: activePack?.title || '听写工坊',
+  });
+
+  const makeSentenceExercise = (sent: DictationSentence): ExerciseItem => ({
+    id: `dict-sent-${sent.id}`,
+    kind: 'listening-gap',
+    badge: `听写 · ${sent.badge}`,
+    prompt: `听音写句子：${sent.cn}`,
+    promptSub: '请拼出完整英文句子',
+    audioText: sent.en,
+    audioUrl: sent.audioUrl,
+    audioAccent: accent,
+    answer: sent.en,
+    acceptedAnswers: [sent.en],
+    explanation: `参考原句：${sent.en}\n${sent.tip}`,
+    sourceLabel: '听写工坊 · 逐句听写',
+  });
+
   const checkWord = () => {
     if (!curEntry || status !== 'idle' || !typed.trim()) return;
-    const ok = normalizeText(typed) === normalizeText(curEntry.word);
+    const exItem = makeWordExercise(curEntry);
+    const ok = checkAnswer(exItem, typed);
+    onAnswerResult(exItem, ok);
     if (ok) {
       setStatus('correct');
       setCorrectCount((c) => c + 1);
@@ -430,6 +464,9 @@ export function DictationView({ progress, onAddXp }: DictationViewProps) {
               <div className="mt-2 text-sm font-black text-[#3B8800]">
                 正确拼写：{curEntry.word}（{curEntry.cn}）
               </div>
+              <div className="mt-1 text-[11px] font-bold text-[#9F1239]">
+                已自动收录到「错题本」，下次重练答对后会归档到「已攻克记录」。
+              </div>
               {curEntry.tip && (
                 <div className="mt-0.5 text-xs font-bold text-[#8A2C2C]">记忆提示：{curEntry.tip}</div>
               )}
@@ -442,6 +479,7 @@ export function DictationView({ progress, onAddXp }: DictationViewProps) {
                 type="button"
                 onClick={() => {
                   setStatus('wrong');
+                  onAnswerResult(makeWordExercise(curEntry), false);
                   setWrongItems((prev) => (prev.some((p) => p.id === curEntry.id) ? prev : [...prev, curEntry]));
                 }}
                 className="duo-btn duo-btn-outline shrink-0 px-4 py-3.5 text-sm"
@@ -566,6 +604,7 @@ export function DictationView({ progress, onAddXp }: DictationViewProps) {
                 e.preventDefault();
                 if (sentStatus === 'idle' && sentTyped.trim()) {
                   setSentStatus('checked');
+                  onAnswerResult(makeSentenceExercise(curSent), accuracy === 100);
                   onAddXp(accuracy >= 80 ? 8 : 4);
                 } else if (sentStatus === 'checked') {
                   setSentIdx((i) => (i + 1) % activeSentences.length);
@@ -582,6 +621,11 @@ export function DictationView({ progress, onAddXp }: DictationViewProps) {
             <div className="animate-pop space-y-2.5 rounded-2xl border-2 border-[#DDF4FF] bg-[#F8FCFF] p-4">
               <div className="text-sm font-black text-[#1899D6]">
                 逐词批改 · 准确度 {accuracy}%（绿=正确，红=拼错/漏词）
+                {accuracy < 100 && (
+                  <span className="ml-2 rounded-md bg-[#FFE8E8] px-2 py-0.5 text-[10px] font-black text-[#C81E1E]">
+                    已收进错题本
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {origWords.map((ow, i) => {
@@ -609,6 +653,7 @@ export function DictationView({ progress, onAddXp }: DictationViewProps) {
                 disabled={!sentTyped.trim()}
                 onClick={() => {
                   setSentStatus('checked');
+                  onAnswerResult(makeSentenceExercise(curSent), accuracy === 100);
                   onAddXp(accuracy >= 80 ? 8 : 4);
                 }}
                 className="duo-btn duo-btn-green flex-1 py-3.5 text-sm"
