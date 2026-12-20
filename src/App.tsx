@@ -1,0 +1,614 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BookOpen,
+  FileText,
+  Flame,
+  Globe,
+  Headphones,
+  Infinity as InfinityIcon,
+  Keyboard,
+  Library,
+  Map,
+  RotateCcw,
+  Settings,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import {
+  ExerciseItem,
+  ListeningLab,
+  NavTab,
+  PathLesson,
+  ReadingPassage,
+  UserMemory,
+  UserProgress,
+  VocabWord,
+} from './types';
+import coreWordsData from './data/coreWords.json';
+import {
+  addXpAndStreak,
+  archiveResolvedMistake,
+  createDefaultMemory,
+  createDefaultProgress,
+  hydrateFromDurableBackup,
+  loadProgress,
+  migrateProgress,
+  requestPersistentStorage,
+  saveProgress,
+  updateWordProgress,
+  upsertMistake,
+} from './utils/storage';
+import {
+  buildLessonSession,
+  buildListening179Session,
+  buildListeningSession,
+  buildMistakeReviewSession,
+  buildParaphraseSession,
+  buildReading538Session,
+  buildReadingSession,
+  buildSentenceSession,
+  buildVocabSession,
+  buildWriting100Session,
+} from './utils/exerciseBuilder';
+import { OwlMascot } from './components/OwlMascot';
+import { PathView } from './components/PathView';
+import { VocabBankView } from './components/VocabBankView';
+import { DictationView } from './components/DictationView';
+import { ListeningView } from './components/ListeningView';
+import { ReadingView } from './components/ReadingView';
+import { OpenBanksView } from './components/OpenBanksView';
+import { ReviewView } from './components/ReviewView';
+import { ResourcesView } from './components/ResourcesView';
+import { ExerciseRunner } from './components/ExerciseRunner';
+
+interface ActiveSession {
+  lessonId?: string;
+  title: string;
+  subtitle?: string;
+  items: ExerciseItem[];
+  xpReward: number;
+}
+
+const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon: typeof Map; activeColor: string; mobileHidden?: boolean }[] = [
+  { id: 'path', label: '闯关路径', shortLabel: '路径', icon: Map, activeColor: '#58CC02' },
+  { id: 'vocab', label: '词库闪卡', shortLabel: '单词', icon: BookOpen, activeColor: '#1CB0F6' },
+  { id: 'dictation', label: '听写工坊', shortLabel: '听写', icon: Keyboard, activeColor: '#FF4B4B' },
+  { id: 'listening', label: '听力实验室', shortLabel: '听力', icon: Headphones, activeColor: '#1899D6' },
+  { id: 'reading', label: '阅读挑战', shortLabel: '阅读', icon: FileText, activeColor: '#A560E8' },
+  { id: 'banks', label: '公开题库', shortLabel: '题库', icon: Library, activeColor: '#0EA5E9', mobileHidden: true },
+  { id: 'review', label: '错题与设置', shortLabel: '错题', icon: RotateCcw, activeColor: '#FF9600' },
+  { id: 'resources', label: '免费资源', shortLabel: '资源', icon: Globe, activeColor: '#E5A900', mobileHidden: true },
+];
+
+export default function App() {
+  const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
+  const [tab, setTabState] = useState<NavTab>(() => loadProgress().memory?.lastTab || 'path');
+  const [words, setWords] = useState<VocabWord[]>(coreWordsData as VocabWord[]);
+  const [vocabLoading, setVocabLoading] = useState(true);
+  const [session, setSession] = useState<ActiveSession | null>(null);
+  const [storagePersisted, setStoragePersisted] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  const setTab = useCallback((nextTab: NavTab) => {
+    setTabState(nextTab);
+    setProgress((prev) => ({
+      ...prev,
+      memory: {
+        ...createDefaultMemory(),
+        ...(prev.memory || {}),
+        lastTab: nextTab,
+      },
+    }));
+  }, []);
+
+  // Only persist AFTER initial IndexedDB hydration completes so empty defaults never overwrite backup!
+  useEffect(() => {
+    if (!hydrated) return;
+    saveProgress(progress);
+  }, [progress, hydrated]);
+
+  // Request durable persistent storage & restore from IndexedDB mirror if localStorage was ever cleared
+  useEffect(() => {
+    let cancelled = false;
+    void requestPersistentStorage().then((ok) => {
+      if (!cancelled) setStoragePersisted(ok);
+    });
+    void hydrateFromDurableBackup(progress)
+      .then((restored) => {
+        if (!cancelled && restored) {
+          setProgress(restored);
+          if (restored.memory?.lastTab) setTabState(restored.memory.lastTab);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Lazy-load unified 5,540-word IELTS bank (IELTS_3 + 雅思词汇真经 22 章)
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/data/vocab.json?v=5540')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: VocabWord[] | null) => {
+        if (!cancelled && Array.isArray(data) && data.length > 0) {
+          setWords(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setVocabLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleStartLesson = useCallback(
+    (lesson: PathLesson) => {
+      const items = buildLessonSession(lesson, words);
+      setSession({
+        lessonId: lesson.id,
+        title: lesson.title,
+        subtitle: lesson.subtitle,
+        items,
+        xpReward: lesson.xpReward,
+      });
+    },
+    [words],
+  );
+
+  const handleQuickDrill = useCallback(
+    (kind: 'vocab' | 'sentence' | 'paraphrase' | 'listening179' | 'reading538' | 'writing100' | 'mistakes') => {
+      if (kind === 'vocab') {
+        setSession({
+          title: '随机 8 词速练',
+          subtitle: `从 ${words.length.toLocaleString()} 词全库随机抽取`,
+          items: buildVocabSession(words, '全部', 7),
+          xpReward: 25,
+        });
+      } else if (kind === 'sentence') {
+        setSession({
+          title: '学术句型拼装特训',
+          subtitle: 'Band 6.5–7.5+ 核心句式',
+          items: buildSentenceSession(),
+          xpReward: 25,
+        });
+      } else if (kind === 'paraphrase') {
+        setSession({
+          title: '同义替换消消乐',
+          subtitle: '雅思听力/阅读高频替换',
+          items: buildParaphraseSession(2),
+          xpReward: 20,
+        });
+      } else if (kind === 'listening179') {
+        setSession({
+          title: '听力 179 同义替换特训',
+          subtitle: '题干原词 ↔ 录音同义替换',
+          items: buildListening179Session(8),
+          xpReward: 30,
+        });
+      } else if (kind === 'reading538') {
+        setSession({
+          title: '阅读 538 考点词特训',
+          subtitle: '第 1 类高概率必考替换词',
+          items: buildReading538Session(0, 8),
+          xpReward: 30,
+        });
+      } else if (kind === 'writing100') {
+        setSession({
+          title: '写作 100 句拼装实战',
+          subtitle: '地道高分翻译核心句型',
+          items: buildWriting100Session(5),
+          xpReward: 30,
+        });
+      } else if (kind === 'mistakes' && progress.mistakes.length > 0) {
+        setSession({
+          title: '错题消灭专场',
+          subtitle: '重练错题直到彻底掌握',
+          items: buildMistakeReviewSession(progress.mistakes),
+          xpReward: 30,
+        });
+      }
+    },
+    [words, progress.mistakes],
+  );
+
+  const handleStartThemeQuiz = useCallback(
+    (theme: string) => {
+      setSession({
+        title: theme === '全部' ? '全库随机 8 词闯关' : `${theme} · 词汇闯关`,
+        subtitle: '英汉互选 + 听音辨词 + 拼写 + 连线',
+        items: buildVocabSession(words, theme, 7),
+        xpReward: 25,
+      });
+    },
+    [words],
+  );
+
+  const handleStartListeningLab = useCallback((lab: ListeningLab) => {
+    setSession({
+      title: `${lab.part} · ${lab.titleCn}`,
+      subtitle: '真人多角色音频 · 可切换慢速或查看原文',
+      items: buildListeningSession(lab),
+      xpReward: 30,
+    });
+  }, []);
+
+  const handleStartReadingPassage = useCallback((passage: ReadingPassage) => {
+    setSession({
+      title: passage.titleCn,
+      subtitle: '答完自动高亮原文精确证据句',
+      items: buildReadingSession(passage),
+      xpReward: 35,
+    });
+  }, []);
+
+  const handleStartCustomQuiz = useCallback(
+    (title: string, subtitle: string, items: ExerciseItem[], xpReward: number) => {
+      setSession({ title, subtitle, items, xpReward });
+    },
+    [],
+  );
+
+  // Unlimited mode: mistakes still auto-record gently, NEVER deducts hearts!
+  const handleAnswerResult = useCallback((item: ExerciseItem, isCorrect: boolean) => {
+    setProgress((prev) => {
+      let next = prev;
+      if (item.wordRef) {
+        next = {
+          ...next,
+          wordProgress: updateWordProgress(next.wordProgress, item.wordRef.w.toLowerCase(), isCorrect),
+        };
+      }
+      if (isCorrect) {
+        const hit = next.mistakes.find((m) => m.id === item.id);
+        if (hit) {
+          next = {
+            ...next,
+            mistakes: next.mistakes.filter((m) => m.id !== item.id),
+            resolvedMistakes: archiveResolvedMistake(next.resolvedMistakes || [], hit),
+          };
+        }
+      } else {
+        const prevResolved = next.resolvedMistakes || [];
+        next = {
+          ...next,
+          mistakes: upsertMistake(
+            next.mistakes,
+            {
+              id: item.id,
+              kind: item.kind,
+              prompt: item.prompt,
+              answer: item.answer,
+              explanation: item.explanation,
+              addedAt: Date.now(),
+              item,
+            },
+            prevResolved,
+          ),
+          // If a previously mastered mistake is missed again, move it back to active queue
+          resolvedMistakes: prevResolved.filter((m) => m.id !== item.id),
+        };
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSessionComplete = useCallback(
+    (stats: { accuracy: number; xpEarned: number; correctCount: number; totalCount: number }) => {
+      setProgress((prev) => {
+        let next = addXpAndStreak(prev, stats.xpEarned, stats.accuracy >= 80 ? 10 : 5);
+        if (session?.lessonId) {
+          const existing = next.completedLessons[session.lessonId];
+          next = {
+            ...next,
+            completedLessons: {
+              ...next.completedLessons,
+              [session.lessonId]: {
+                score: stats.xpEarned,
+                bestAccuracy: Math.max(existing?.bestAccuracy || 0, stats.accuracy),
+                times: (existing?.times || 0) + 1,
+              },
+            },
+          };
+        }
+        return next;
+      });
+    },
+    [session?.lessonId],
+  );
+
+  const handleToggleStar = useCallback((wordKey: string) => {
+    setProgress((prev) => {
+      const cur = prev.wordProgress[wordKey] || { mastery: 0, nextReview: 0, lastSeen: 0, wrongCount: 0 };
+      return {
+        ...prev,
+        wordProgress: {
+          ...prev.wordProgress,
+          [wordKey]: { ...cur, starred: !cur.starred },
+        },
+      };
+    });
+  }, []);
+
+  const handleRemoveMistake = useCallback((id: string) => {
+    setProgress((prev) => ({
+      ...prev,
+      mistakes: prev.mistakes.filter((m) => m.id !== id),
+      resolvedMistakes: (prev.resolvedMistakes || []).filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  const handlePracticeArchivedMistakes = useCallback(() => {
+    const archived = progress.resolvedMistakes || [];
+    if (!archived.length) return;
+    setSession({
+      title: '历史错题回炉巩固',
+      subtitle: '温故曾错过的题目，彻底防止复发',
+      items: buildMistakeReviewSession(archived),
+      xpReward: 25,
+    });
+  }, [progress.resolvedMistakes]);
+
+  const handleUpdateSettings = useCallback((patch: Partial<UserProgress['settings']>) => {
+    setProgress((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+  }, []);
+
+  const handleUpdateDailyGoal = useCallback((goal: number) => {
+    setProgress((prev) => ({ ...prev, dailyGoalXp: goal }));
+  }, []);
+
+  const handleResetAll = useCallback(() => {
+    setProgress(createDefaultProgress());
+  }, []);
+
+  const handleImportProgress = useCallback((data: UserProgress) => {
+    setProgress(migrateProgress(data));
+  }, []);
+
+  const handleAddXp = useCallback((xpDelta: number) => {
+    setProgress((prev) => addXpAndStreak(prev, xpDelta, 0));
+  }, []);
+
+  const handleRecordWordResult = useCallback(
+    (wordKey: string, isCorrect: boolean, xpIfCorrect = 3) => {
+      setProgress((prev) => {
+        const nextWordProgress = updateWordProgress(prev.wordProgress, wordKey, isCorrect);
+        const withWord: UserProgress = { ...prev, wordProgress: nextWordProgress };
+        return isCorrect && xpIfCorrect > 0 ? addXpAndStreak(withWord, xpIfCorrect, 0) : withWord;
+      });
+    },
+    [],
+  );
+
+  const handleUpdateMemory = useCallback((patch: Partial<UserMemory>) => {
+    setProgress((prev) => ({
+      ...prev,
+      memory: {
+        ...createDefaultMemory(),
+        ...(prev.memory || {}),
+        ...patch,
+        spellingCursor: {
+          ...(prev.memory?.spellingCursor || {}),
+          ...(patch.spellingCursor || {}),
+        },
+      },
+    }));
+  }, []);
+
+  return (
+    <div className="min-h-dvh text-[#2B3440]">
+      {/* Desktop Left Sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[236px] flex-col border-r-2 border-[#E5E9F0] bg-white px-4 py-6 md:flex">
+        <button
+          type="button"
+          onClick={() => setTab('path')}
+          className="mb-7 flex items-center gap-2.5 px-2 text-left"
+        >
+          <OwlMascot mood="happy" size={38} />
+          <div>
+            <div className="text-xl font-black tracking-tight text-[#58CC02]">IELTSLingo</div>
+            <div className="text-[10px] font-extrabold tracking-widest text-[#94A3B8]">
+              无限畅练 · 全真整合版
+            </div>
+          </div>
+        </button>
+
+        <nav className="flex-1 space-y-1.5">
+          {NAV_ITEMS.map((item) => {
+            const active = tab === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`flex w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-sm font-extrabold transition ${
+                  active
+                    ? 'border-[#84D8FF] bg-[#DDF4FF] text-[#117EB5]'
+                    : 'border-transparent text-[#4B5563] hover:bg-[#F3F5F7]'
+                }`}
+              >
+                <Icon
+                  className="h-5 w-5 shrink-0 stroke-[2.5]"
+                  style={{ color: active ? '#117EB5' : item.activeColor }}
+                />
+                <span>{item.label}</span>
+                {item.id === 'review' && progress.mistakes.length > 0 && (
+                  <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF4B4B] px-1.5 text-[10px] font-black text-white">
+                    {progress.mistakes.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-4 flex items-center justify-between rounded-2xl border-2 border-[#E5E9F0] bg-[#F8FAFC] px-3 py-2.5">
+          <span className="text-xs font-extrabold text-[#475569]">
+            {progress.settings.accent === 'en-GB' ? 'UK 英式发音' : 'US 美式发音'}
+          </span>
+          <button
+            type="button"
+            onClick={() => handleUpdateSettings({ soundEnabled: !progress.settings.soundEnabled })}
+            aria-label="切换音效"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#475569] shadow-sm hover:text-[#1899D6]"
+          >
+            {progress.settings.soundEnabled ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4 text-[#AFAFAF]" />
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Compact Top Stats Bar */}
+      <header className="pt-safe sticky top-0 z-30 flex items-center justify-between border-b-2 border-[#E5E9F0] bg-white/95 px-4 py-2.5 backdrop-blur md:hidden">
+        <button type="button" onClick={() => setTab('path')} className="flex items-center gap-2">
+          <OwlMascot mood="happy" size={28} />
+          <span className="text-base font-black text-[#58CC02]">IELTSLingo</span>
+        </button>
+        <div className="flex items-center gap-2.5 text-xs font-black">
+          <span className="flex items-center gap-1 text-[#FF9600]">
+            <Flame className="h-4 w-4 fill-[#FF9600]" /> {progress.streak}
+          </span>
+          <span className="flex items-center gap-1 text-[#46A302]">
+            <Zap className="h-4 w-4 fill-[#FFC800] text-[#FF9600]" /> {progress.xp}
+          </span>
+          <span className="flex items-center gap-0.5 rounded-full bg-[#E7FAD6] px-2 py-0.5 text-[11px] text-[#2D6A00]">
+            <InfinityIcon className="h-3.5 w-3.5 stroke-[2.8]" />
+          </span>
+          <button
+            type="button"
+            onClick={() => setTab('review')}
+            aria-label="错题与设置"
+            className={`relative flex h-8 w-8 items-center justify-center rounded-xl transition ${
+              tab === 'review' ? 'bg-[#FFF4E0] text-[#FF9600]' : 'bg-[#F3F4F6] text-[#64748B]'
+            }`}
+          >
+            <Settings className="h-4 w-4" />
+            {progress.mistakes.length > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF4B4B] px-1 text-[9px] font-black text-white">
+                {progress.mistakes.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div className="md:pl-[236px]">
+        {tab === 'path' && (
+          <PathView
+            progress={progress}
+            onStartLesson={handleStartLesson}
+            onQuickDrill={handleQuickDrill}
+            onOpenTab={setTab}
+          />
+        )}
+        {tab === 'vocab' && (
+          <VocabBankView
+            words={words}
+            loading={vocabLoading}
+            progress={progress}
+            onStartThemeQuiz={handleStartThemeQuiz}
+            onToggleStar={handleToggleStar}
+            onRecordWordResult={handleRecordWordResult}
+            onUpdateMemory={handleUpdateMemory}
+          />
+        )}
+        {tab === 'dictation' && (
+          <DictationView progress={progress} onAddXp={handleAddXp} />
+        )}
+        {tab === 'listening' && (
+          <ListeningView
+            progress={progress}
+            onStartLab={handleStartListeningLab}
+            onStartCustomQuiz={handleStartCustomQuiz}
+          />
+        )}
+        {tab === 'reading' && (
+          <ReadingView
+            progress={progress}
+            onStartPassage={handleStartReadingPassage}
+            onStartCustomQuiz={handleStartCustomQuiz}
+          />
+        )}
+        {tab === 'banks' && (
+          <OpenBanksView onStartQuiz={handleStartCustomQuiz} />
+        )}
+        {tab === 'review' && (
+          <ReviewView
+            progress={progress}
+            storagePersisted={storagePersisted}
+            onStartMistakes={() => handleQuickDrill('mistakes')}
+            onPracticeArchived={handlePracticeArchivedMistakes}
+            onRemoveMistake={handleRemoveMistake}
+            onUpdateSettings={handleUpdateSettings}
+            onUpdateDailyGoal={handleUpdateDailyGoal}
+            onOpenBanks={() => setTab('banks')}
+            onOpenResources={() => setTab('resources')}
+            onImportProgress={handleImportProgress}
+            onResetAll={handleResetAll}
+          />
+        )}
+        {tab === 'resources' && <ResourcesView />}
+      </div>
+
+      {/* Mobile Bottom Tab Bar — 6 core tabs including 错题 with live badge */}
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t-2 border-[#E5E9F0] bg-white px-1 pt-1.5 md:hidden">
+        {NAV_ITEMS.filter((i) => !i.mobileHidden).map((item) => {
+          const active = tab === item.id;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`relative flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 transition ${
+                active ? 'bg-[#EBF7FF]' : ''
+              }`}
+            >
+              <Icon
+                className="h-5 w-5 stroke-[2.4]"
+                style={{ color: active ? '#117EB5' : '#8C8C8C' }}
+              />
+              <span
+                className={`text-[10px] font-extrabold ${
+                  active ? 'text-[#117EB5]' : 'text-[#777777]'
+                }`}
+              >
+                {item.shortLabel}
+              </span>
+              {item.id === 'review' && progress.mistakes.length > 0 && (
+                <span className="absolute right-1.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF4B4B] px-1 text-[9px] font-black text-white">
+                  {progress.mistakes.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Fullscreen Interactive Exercise Runner (Unlimited mode!) */}
+      {session && (
+        <ExerciseRunner
+          title={session.title}
+          subtitle={session.subtitle}
+          items={session.items}
+          xpReward={session.xpReward}
+          progress={progress}
+          onExit={() => setSession(null)}
+          onAnswerResult={handleAnswerResult}
+          onComplete={handleSessionComplete}
+        />
+      )}
+    </div>
+  );
+}

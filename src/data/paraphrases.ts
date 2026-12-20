@@ -1,0 +1,28 @@
+import { ParaphrasePair } from '../types';
+
+export const PARAPHRASE_PAIRS: ParaphrasePair[] = [
+  { id: 'p1', category: '费用价格', questionTerm: 'free', synonym: 'complimentary', cn: '免费的', context: 'Parking is complimentary for registered guests.' },
+  { id: 'p2', category: '费用价格', questionTerm: 'expensive', synonym: 'costly', cn: '昂贵的', context: 'International shipping can be rather costly.' },
+  { id: 'p3', category: '时间频率', questionTerm: 'annually', synonym: 'once a year', cn: '每年一次', context: 'The festival takes place once a year in June.' },
+  { id: 'p4', category: '时间频率', questionTerm: 'temporary', synonym: 'short-term', cn: '临时的', context: 'We only offer short-term leases during summer.' },
+  { id: 'p5', category: '时间频率', questionTerm: 'postponed', synonym: 'put off', cn: '推迟', context: 'The outdoor lecture was put off due to rain.' },
+  { id: 'p6', category: '数量变化', questionTerm: 'decrease', synonym: 'decline', cn: '下降', context: 'Visitor numbers saw a slight decline last quarter.' },
+  { id: 'p7', category: '数量变化', questionTerm: 'maximum capacity', synonym: 'fully booked', cn: '已满/最大容量', context: 'Unfortunately, Saturday tours are fully booked.' },
+  { id: 'p8', category: '数量变化', questionTerm: 'sufficient', synonym: 'adequate', cn: '充足的', context: 'The hall lacks adequate lighting for exhibitions.' },
+  { id: 'p9', category: '位置设施', questionTerm: 'adjacent to', synonym: 'next to', cn: '毗邻', context: 'The bicycle rack is right next to the main gate.' },
+  { id: 'p10', category: '位置设施', questionTerm: 'renovated', synonym: 'refurbished', cn: '翻新的', context: 'The east wing was recently refurbished.' },
+  { id: 'p11', category: '规则要求', questionTerm: 'compulsory', synonym: 'mandatory', cn: '强制/必修的', context: 'Safety briefings are mandatory for all volunteers.' },
+  { id: 'p12', category: '规则要求', questionTerm: 'forbidden', synonym: 'prohibited', cn: '禁止的', context: 'Flash photography is strictly prohibited inside.' },
+  { id: 'p13', category: '学术动词', questionTerm: 'examine', synonym: 'investigate', cn: '调查研究', context: 'Researchers will investigate long-term memory loss.' },
+  { id: 'p14', category: '学术动词', questionTerm: 'solve', synonym: 'address', cn: '解决处理', context: 'New policies aim to address urban congestion.' },
+  { id: 'p15', category: '学术动词', questionTerm: 'increase', synonym: 'surge', cn: '激增', context: 'Demand for electric vehicles surged in 2024.' },
+  { id: 'p16', category: '学术形容词', questionTerm: 'important', synonym: 'crucial', cn: '至关重要的', context: 'Early diagnosis is crucial for full recovery.' },
+  { id: 'p17', category: '学术形容词', questionTerm: 'unusual', synonym: 'remarkable', cn: '显著/不寻常的', context: 'The species displays a remarkable adaptability.' },
+  { id: 'p18', category: '学术形容词', questionTerm: 'vulnerable', synonym: 'at risk', cn: '脆弱/处境危险的', context: 'Coastal wetlands remain heavily at risk.' },
+  { id: 'p19', category: '环境能源', questionTerm: 'cut down', synonym: 'reduce', cn: '削减', context: 'Factories must reduce chemical emissions.' },
+  { id: 'p20', category: '环境能源', questionTerm: 'dirty', synonym: 'contaminated', cn: '受污染的', context: 'Residents avoided the contaminated water supply.' },
+  { id: 'p21', category: '教育职场', questionTerm: 'salary', synonym: 'income', cn: '收入/薪水', context: 'Graduates expect a competitive starting income.' },
+  { id: 'p22', category: '教育职场', questionTerm: 'disadvantage', synonym: 'drawback', cn: '缺点/弊端', context: 'The main drawback is the high maintenance cost.' },
+  { id: 'p23', category: '教育职场', questionTerm: 'benefit', synonym: 'advantage', cn: '优势/好处', context: 'Flexible hours offer a clear advantage to parents.' },
+  { id: 'p24', category: '日常听力', questionTerm: 'cancelled', synonym: 'called off', cn: '取消', context: 'The evening ferry has been called off.' },
+];
