@@ -197,11 +197,16 @@ export function ExerciseRunner({
     return selectedOption;
   }, [current, matchedIds.length, builtTokens, typedAnswer, selectedOption]);
 
+  const isInstantChoice = Boolean(current?.options && current.options.length > 0);
   const canCheck = current?.kind !== 'match-pairs' && userCandidateAnswer.trim().length > 0;
 
-  const handleCheck = () => {
-    if (!current || feedback !== 'idle' || !canCheck) return;
-    const ok = checkAnswer(current, userCandidateAnswer);
+  const handleCheck = (overrideAnswer?: string) => {
+    const candidate = overrideAnswer ?? userCandidateAnswer;
+    if (!current || feedback !== 'idle' || current.kind === 'match-pairs' || !candidate.trim()) return;
+    if (overrideAnswer !== undefined) {
+      setSelectedOption(overrideAnswer);
+    }
+    const ok = checkAnswer(current, candidate);
     onAnswerResult(current, ok);
     if (ok) {
       setFeedback('correct');
@@ -259,8 +264,7 @@ export function ExerciseRunner({
       if (['1', '2', '3', '4'].includes(e.key) && feedback === 'idle' && current.options) {
         const idx = Number(e.key) - 1;
         if (current.options[idx]) {
-          setSelectedOption(current.options[idx]);
-          playSfx('click', progress.settings.soundEnabled);
+          handleCheck(current.options[idx]);
         }
       }
       if ((e.key === 'r' || e.key === 'R') && current.audioText) {
@@ -717,11 +721,8 @@ export function ExerciseRunner({
                           type="button"
                           disabled={feedback !== 'idle'}
                           onClick={() => {
-                            setSelectedOption(opt);
-                            playSfx('click', progress.settings.soundEnabled);
-                            if (current.kind === 'vocab-mcq' || current.kind === 'sentence-cloze') {
-                              speakText(opt, { accent: progress.settings.accent, rate: 0.98 });
-                            }
+                            if (feedback !== 'idle') return;
+                            handleCheck(opt);
                           }}
                           className={`duo-option flex min-h-[56px] items-center gap-3 px-4 py-3.5 text-left font-bold ${
                             isCorrectOpt
@@ -929,19 +930,28 @@ export function ExerciseRunner({
         >
           <div className="mx-auto flex max-w-3xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             {feedback === 'idle' ? (
-              <>
-                <div className="hidden text-xs font-bold text-[#AFAFAF] sm:block">
-                  {subtitle || '快捷键：1-4 选答案 · Enter 检查/继续 · R 重播发音'}
+              isInstantChoice ? (
+                <div className="flex w-full items-center justify-center py-2 text-center text-xs font-extrabold text-[#9A9A9A] sm:justify-between sm:text-sm">
+                  <span>点击选项即刻判分，无需二次确认</span>
+                  <span className="hidden text-xs font-bold text-[#AFAFAF] sm:inline">
+                    快捷键：1–4 直接作答 · R 重播发音
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  disabled={!canCheck}
-                  onClick={handleCheck}
-                  className="duo-btn duo-btn-green w-full px-10 py-3.5 text-base sm:w-auto"
-                >
-                  检查答案
-                </button>
-              </>
+              ) : (
+                <>
+                  <div className="hidden text-xs font-bold text-[#AFAFAF] sm:block">
+                    {subtitle || '快捷键：Enter 检查/继续 · R 重播发音'}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canCheck}
+                    onClick={() => handleCheck()}
+                    className="duo-btn duo-btn-green w-full px-10 py-3.5 text-base sm:w-auto"
+                  >
+                    检查答案
+                  </button>
+                </>
+              )
             ) : (
               <>
                 <div className="flex min-w-0 items-start gap-3">

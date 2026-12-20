@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ieltslingo-v14';
+const CACHE_NAME = 'ieltslingo-v15';
 const PRECACHE = [
   '/',
   '/index.html',
