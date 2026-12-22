@@ -13,6 +13,7 @@ interface ReviewViewProps {
   lastSyncedAt?: number;
   onOpenAuth?: () => void;
   onManualSync?: () => void;
+  onOpenAdmin?: () => void;
   onStartMistakes: () => void;
   onPracticeArchived?: () => void;
   onRemoveMistake: (id: string) => void;
@@ -32,6 +33,7 @@ export function ReviewView({
   lastSyncedAt,
   onOpenAuth,
   onManualSync,
+  onOpenAdmin,
   onStartMistakes,
   onPracticeArchived,
   onRemoveMistake,
@@ -140,6 +142,15 @@ export function ReviewView({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {cloudUser?.isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="duo-btn duo-btn-outline px-3.5 py-2 text-xs text-[#334155]"
+              >
+                后台
+              </button>
+            )}
             {cloudUser && onManualSync && (
               <button
                 type="button"

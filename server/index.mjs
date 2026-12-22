@@ -14,7 +14,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const DB_PATH = process.env.DB_PATH || path.join(ROOT, "data", "ieltslingo.sqlite");
 const RAW_BASE = (process.env.BASE_PATH || "").trim();
 const BASE_PATH = RAW_BASE && RAW_BASE !== "/" ? "/" + RAW_BASE.replace(/^\/+|\/+$/g, "") : "";
-const APP_VERSION = "2.8.0";
+const APP_VERSION = "2.8.1";
 
 const SESSION_COOKIE = "ielts_sid";
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;

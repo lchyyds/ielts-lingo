@@ -12,7 +12,6 @@ import {
   Map,
   RotateCcw,
   Settings,
-  ShieldCheck,
   UserCheck,
   Volume2,
   VolumeX,
@@ -698,20 +697,6 @@ export default function App() {
               </button>
             );
           })}
-          {cloudUser?.isAdmin && (
-            <button
-              type="button"
-              onClick={() => setTab('admin')}
-              className={`flex w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-sm font-extrabold transition ${
-                tab === 'admin'
-                  ? 'border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8]'
-                  : 'border-transparent text-[#1D4ED8] hover:bg-[#EFF6FF]'
-              }`}
-            >
-              <ShieldCheck className="h-5 w-5 shrink-0 stroke-[2.5] text-[#2563EB]" />
-              <span>管理后台</span>
-            </button>
-          )}
         </nav>
 
         <div className="mt-4 space-y-2">
@@ -869,6 +854,7 @@ export default function App() {
             lastSyncedAt={lastSyncedAt}
             onOpenAuth={() => setAuthModalOpen(true)}
             onManualSync={() => void reconcileWithCloud()}
+            onOpenAdmin={cloudUser?.isAdmin ? () => setTab('admin') : undefined}
             onStartMistakes={() => handleQuickDrill('mistakes')}
             onPracticeArchived={handlePracticeArchivedMistakes}
             onRemoveMistake={handleRemoveMistake}
@@ -882,7 +868,11 @@ export default function App() {
         )}
         {tab === 'resources' && <ResourcesView />}
         {tab === 'admin' && (
-          <AdminView currentUser={cloudUser} onOpenAuth={() => setAuthModalOpen(true)} />
+          <AdminView
+            currentUser={cloudUser}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onBack={() => setTab('path')}
+          />
         )}
       </div>
 

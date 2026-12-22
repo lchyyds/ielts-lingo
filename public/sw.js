@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ieltslingo-v17';
+const CACHE_NAME = 'ieltslingo-v18';
 const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/$/, '');
 const PRECACHE = [
   `${SCOPE_PATH}/`,
