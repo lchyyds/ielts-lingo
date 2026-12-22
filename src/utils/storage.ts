@@ -6,7 +6,7 @@ const IDB_NAME = 'ieltslingo_durable_db';
 const IDB_STORE = 'snapshots';
 const HEART_REGEN_MS = 10 * 60 * 1000;
 
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.7.0';
 export const SCHEMA_VERSION = 3;
 
 export function getTodayKey(): string {

@@ -237,7 +237,7 @@ export function playListeningLine(
   options: SpeakOptions = {},
 ): void {
   if (labId) {
-    const url = `/audio/listening/${labId}-${lineIdx}.mp3`;
+    const url = `${import.meta.env.BASE_URL}audio/listening/${labId}-${lineIdx}.mp3`;
     playAudioUrl(url, text, options);
     return;
   }
@@ -286,7 +286,7 @@ export function playDialogue(lines: DialogueLine[], options: DialogueOptions = {
         fellBack = true;
         speakFallback(line.text, { accent, rate, role: line.role, onEnd: advance }, token);
       };
-      audio.src = `/audio/listening/${options.labId}-${idx}.mp3`;
+      audio.src = `${import.meta.env.BASE_URL}audio/listening/${options.labId}-${idx}.mp3`;
       audio.playbackRate = Math.min(1.6, Math.max(0.6, rate));
       if ('preservesPitch' in audio) {
         (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;

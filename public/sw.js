@@ -1,12 +1,13 @@
-const CACHE_NAME = 'ieltslingo-v15';
+const CACHE_NAME = 'ieltslingo-v16';
+const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/$/, '');
 const PRECACHE = [
-  '/',
-  '/index.html',
-  '/icon.svg',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/apple-touch-icon.png',
-  '/manifest.webmanifest',
+  `${SCOPE_PATH}/`,
+  `${SCOPE_PATH}/index.html`,
+  `${SCOPE_PATH}/icon.svg`,
+  `${SCOPE_PATH}/icon-192.png`,
+  `${SCOPE_PATH}/icon-512.png`,
+  `${SCOPE_PATH}/apple-touch-icon.png`,
+  `${SCOPE_PATH}/manifest.webmanifest`,
 ];
 
 self.addEventListener('install', (event) => {
@@ -33,8 +34,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  const relPath = SCOPE_PATH && url.pathname.startsWith(SCOPE_PATH)
+    ? url.pathname.slice(SCOPE_PATH.length)
+    : url.pathname;
+
+  // Never cache cloud API / auth calls
+  if (relPath.startsWith('/api/')) return;
+
   // Immutable hashed assets & audio MP3s -> cache-first for fast, rock-solid offline playback
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/audio/')) {
+  if (relPath.startsWith('/assets/') || relPath.startsWith('/audio/')) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);
@@ -58,7 +66,7 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() =>
-        caches.match(request, { ignoreSearch: true }).then((c) => c || caches.match('/'))
+        caches.match(request, { ignoreSearch: true }).then((c) => c || caches.match(`${SCOPE_PATH}/`))
       )
   );
 });

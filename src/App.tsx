@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Cloud,
   FileText,
   Flame,
   Globe,
@@ -11,6 +12,7 @@ import {
   Map,
   RotateCcw,
   Settings,
+  UserCheck,
   Volume2,
   VolumeX,
   Zap,
@@ -61,6 +63,18 @@ import { OpenBanksView } from './components/OpenBanksView';
 import { ReviewView } from './components/ReviewView';
 import { ResourcesView } from './components/ResourcesView';
 import { ExerciseRunner } from './components/ExerciseRunner';
+import { AuthModal } from './components/AuthModal';
+import {
+  checkCloudHealth,
+  CloudUser,
+  fetchCloudProgress,
+  fetchCurrentUser,
+  logoutCloud,
+  progressHasData,
+  pushCloudProgress,
+  scoreProgress,
+  SyncState,
+} from './utils/cloudSync';
 
 interface ActiveSession {
   lessonId?: string;
@@ -90,6 +104,18 @@ export default function App() {
   const [storagePersisted, setStoragePersisted] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [vocabError, setVocabError] = useState(false);
+
+  // Cloud account & auto-sync state
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>('checking');
+  const [lastSyncedAt, setLastSyncedAt] = useState(0);
+  const [syncError, setSyncError] = useState('');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [cloudReady, setCloudReady] = useState(false);
+  const progressRef = useRef<UserProgress>(progress);
+  const skipNextPushRef = useRef(false);
+  const pushTimerRef = useRef<number | null>(null);
+  progressRef.current = progress;
 
   const setTab = useCallback((nextTab: NavTab) => {
     setTabState(nextTab);
@@ -128,6 +154,151 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Reconcile local & cloud progress (richest progress wins; empty cloud inherits local!)
+  const reconcileWithCloud = useCallback(async () => {
+    setSyncState('syncing');
+    setSyncError('');
+    try {
+      const local = progressRef.current;
+      const remote = await fetchCloudProgress();
+      const cloudMigrated = remote.progress ? migrateProgress(remote.progress) : null;
+      const localScore = scoreProgress(local);
+      const cloudScore = scoreProgress(cloudMigrated);
+      const cloudHas = progressHasData(cloudMigrated);
+      const localHas = progressHasData(local);
+
+      if (
+        cloudMigrated &&
+        cloudHas &&
+        (!localHas ||
+          cloudScore > localScore ||
+          (cloudScore === localScore && (remote.updatedAt || 0) > (local.lastSavedAt || 0)))
+      ) {
+        skipNextPushRef.current = true;
+        saveProgress(cloudMigrated);
+        setProgress(cloudMigrated);
+        if (cloudMigrated.memory?.lastTab) setTabState(cloudMigrated.memory.lastTab);
+        setLastSyncedAt(remote.updatedAt || Date.now());
+        setSyncState('synced');
+      } else if (localHas || !cloudHas) {
+        const res = await pushCloudProgress(local);
+        setLastSyncedAt(res.updatedAt || Date.now());
+        setSyncState('synced');
+      } else {
+        setLastSyncedAt(remote.updatedAt || Date.now());
+        setSyncState('synced');
+      }
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : '网络异常');
+      setSyncState('error');
+    }
+  }, []);
+
+  // Boot-time cloud availability check & auto-restore session
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    void (async () => {
+      const ok = await checkCloudHealth();
+      if (cancelled) return;
+      if (!ok) {
+        setSyncState('unavailable');
+        setCloudReady(true);
+        return;
+      }
+      try {
+        const me = await fetchCurrentUser();
+        if (cancelled) return;
+        if (me?.user) {
+          setCloudUser(me.user);
+          await reconcileWithCloud();
+        } else {
+          setSyncState('signed_out');
+        }
+      } catch {
+        if (!cancelled) setSyncState('signed_out');
+      } finally {
+        if (!cancelled) setCloudReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, reconcileWithCloud]);
+
+  // Auto-push progress changes (debounced 1.2s) whenever logged in
+  useEffect(() => {
+    if (!hydrated || !cloudReady || !cloudUser) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      pushTimerRef.current = null;
+      setSyncState('syncing');
+      setSyncError('');
+      void pushCloudProgress(progressRef.current)
+        .then((res) => {
+          setLastSyncedAt(res.updatedAt || Date.now());
+          setSyncState('synced');
+        })
+        .catch((err) => {
+          setSyncError(err instanceof Error ? err.message : '同步失败');
+          setSyncState('error');
+        });
+    }, 1200);
+    return () => {
+      if (pushTimerRef.current) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+    };
+  }, [progress, hydrated, cloudReady, cloudUser]);
+
+  // Flush pending sync immediately when user backgrounds the app on iPhone/desktop
+  useEffect(() => {
+    if (!cloudUser) return;
+    const flush = () => {
+      if (document.visibilityState === 'hidden' && pushTimerRef.current) {
+        window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+        void pushCloudProgress(progressRef.current).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [cloudUser]);
+
+  const handleAuthenticated = useCallback(
+    async (user: CloudUser) => {
+      setCloudUser(user);
+      setCloudReady(true);
+      await reconcileWithCloud();
+    },
+    [reconcileWithCloud],
+  );
+
+  const handleCloudLogout = useCallback(async () => {
+    try {
+      await logoutCloud();
+    } catch {
+      // ignore network error on logout
+    }
+    if (pushTimerRef.current) {
+      window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = null;
+    }
+    setCloudUser(null);
+    setLastSyncedAt(0);
+    setSyncError('');
+    setSyncState('signed_out');
   }, []);
 
   // Load unified 5,540-word IELTS bank via Vite content-hashed chunk (immune to SW/redirect/query bugs!)
@@ -508,22 +679,58 @@ export default function App() {
           })}
         </nav>
 
-        <div className="mt-4 flex items-center justify-between rounded-2xl border-2 border-[#E5E9F0] bg-[#F8FAFC] px-3 py-2.5">
-          <span className="text-xs font-extrabold text-[#475569]">
-            {progress.settings.accent === 'en-GB' ? 'UK 英式发音' : 'US 美式发音'}
-          </span>
+        <div className="mt-4 space-y-2">
           <button
             type="button"
-            onClick={() => handleUpdateSettings({ soundEnabled: !progress.settings.soundEnabled })}
-            aria-label="切换音效"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#475569] shadow-sm hover:text-[#1899D6]"
+            onClick={() => setAuthModalOpen(true)}
+            className={`flex w-full items-center gap-2.5 rounded-2xl border-2 px-3 py-2.5 text-left text-xs font-extrabold transition ${
+              cloudUser
+                ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7]'
+                : 'border-[#E5E9F0] bg-[#F8FAFC] text-[#334155] hover:border-[#84D8FF] hover:bg-[#F0F9FF]'
+            }`}
           >
-            {progress.settings.soundEnabled ? (
-              <Volume2 className="h-4 w-4" />
+            {cloudUser ? (
+              <UserCheck className="h-4 w-4 shrink-0 text-[#58CC02]" />
             ) : (
-              <VolumeX className="h-4 w-4 text-[#AFAFAF]" />
+              <Cloud className="h-4 w-4 shrink-0 text-[#1CB0F6]" />
+            )}
+            <span className="min-w-0 flex-1 truncate">
+              {cloudUser
+                ? cloudUser.displayName
+                : syncState === 'unavailable'
+                  ? '本地离线模式'
+                  : '登录同步云端'}
+            </span>
+            {cloudUser && (
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  syncState === 'syncing'
+                    ? 'animate-pulse bg-[#F59E0B]'
+                    : syncState === 'error'
+                      ? 'bg-[#EF4444]'
+                      : 'bg-[#22C55E]'
+                }`}
+              />
             )}
           </button>
+
+          <div className="flex items-center justify-between rounded-2xl border-2 border-[#E5E9F0] bg-[#F8FAFC] px-3 py-2.5">
+            <span className="text-xs font-extrabold text-[#475569]">
+              {progress.settings.accent === 'en-GB' ? 'UK 英式发音' : 'US 美式发音'}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleUpdateSettings({ soundEnabled: !progress.settings.soundEnabled })}
+              aria-label="切换音效"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#475569] shadow-sm hover:text-[#1899D6]"
+            >
+              {progress.settings.soundEnabled ? (
+                <Volume2 className="h-4 w-4" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-[#AFAFAF]" />
+              )}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -543,6 +750,16 @@ export default function App() {
           <span className="flex items-center gap-0.5 rounded-full bg-[#E7FAD6] px-2 py-0.5 text-[11px] text-[#2D6A00]">
             <InfinityIcon className="h-3.5 w-3.5 stroke-[2.8]" />
           </span>
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            aria-label="云端账号"
+            className={`relative flex h-8 w-8 items-center justify-center rounded-xl transition ${
+              cloudUser ? 'bg-[#E7FAD6] text-[#3B8800]' : 'bg-[#EBF7FF] text-[#117EB5]'
+            }`}
+          >
+            {cloudUser ? <UserCheck className="h-4 w-4" /> : <Cloud className="h-4 w-4" />}
+          </button>
           <button
             type="button"
             onClick={() => setTab('review')}
@@ -612,6 +829,11 @@ export default function App() {
           <ReviewView
             progress={progress}
             storagePersisted={storagePersisted}
+            cloudUser={cloudUser}
+            syncState={syncState}
+            lastSyncedAt={lastSyncedAt}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onManualSync={() => void reconcileWithCloud()}
             onStartMistakes={() => handleQuickDrill('mistakes')}
             onPracticeArchived={handlePracticeArchivedMistakes}
             onRemoveMistake={handleRemoveMistake}
@@ -674,6 +896,18 @@ export default function App() {
           onComplete={handleSessionComplete}
         />
       )}
+      {/* Cloud Account Login / Sync Modal */}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        user={cloudUser}
+        syncState={syncState}
+        lastSyncedAt={lastSyncedAt}
+        syncError={syncError}
+        onAuthenticated={handleAuthenticated}
+        onLogout={handleCloudLogout}
+        onManualSync={reconcileWithCloud}
+      />
     </div>
   );
 }

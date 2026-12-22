@@ -298,7 +298,7 @@ export function buildSentenceSession(unitId?: string): ExerciseItem[] {
 
   const items: ExerciseItem[] = [];
   chosen.forEach((s, idx) => {
-    const audioUrl = `/audio/sentences/${s.id}.mp3`;
+    const audioUrl = `${import.meta.env.BASE_URL}audio/sentences/${s.id}.mp3`;
     if (idx % 2 === 0) {
       items.push({
         id: `s-build-${s.id}`,

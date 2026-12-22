@@ -1,12 +1,18 @@
-import { CheckCircle2, Download, Flame, Infinity as InfinityIcon, Play, RotateCcw, Settings2, ShieldCheck, Trash2, Upload, Volume2, VolumeX, Zap } from 'lucide-react';
+import { CheckCircle2, Cloud, Download, Flame, Infinity as InfinityIcon, Play, RefreshCw, RotateCcw, Settings2, ShieldCheck, Trash2, Upload, UserCheck, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { UserProgress } from '../types';
 import { APP_VERSION } from '../utils/storage';
+import { CloudUser, SyncState } from '../utils/cloudSync';
 import { OwlMascot } from './OwlMascot';
 
 interface ReviewViewProps {
   progress: UserProgress;
   storagePersisted?: boolean;
+  cloudUser?: CloudUser | null;
+  syncState?: SyncState;
+  lastSyncedAt?: number;
+  onOpenAuth?: () => void;
+  onManualSync?: () => void;
   onStartMistakes: () => void;
   onPracticeArchived?: () => void;
   onRemoveMistake: (id: string) => void;
@@ -21,6 +27,11 @@ interface ReviewViewProps {
 export function ReviewView({
   progress,
   storagePersisted,
+  cloudUser,
+  syncState,
+  lastSyncedAt,
+  onOpenAuth,
+  onManualSync,
   onStartMistakes,
   onPracticeArchived,
   onRemoveMistake,
@@ -93,6 +104,65 @@ export function ReviewView({
           <div className="mt-1 text-xs font-extrabold text-[#777777]">收藏生词</div>
         </div>
       </div>
+
+      {/* Cloud Account & Auto-Sync Card */}
+      <section className="duo-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                cloudUser ? 'bg-[#E7FAD6] text-[#3B8800]' : 'bg-[#DDF4FF] text-[#117EB5]'
+              }`}
+            >
+              {cloudUser ? <UserCheck className="h-6 w-6" /> : <Cloud className="h-6 w-6" />}
+            </div>
+            <div>
+              <h2 className="text-base font-black text-[#2B2B2B]">
+                {cloudUser
+                  ? `云端已登录：${cloudUser.displayName} (@${cloudUser.username})`
+                  : syncState === 'unavailable'
+                    ? '当前为纯本地模式'
+                    : '云端账号与多端同步'}
+              </h2>
+              <p className="mt-0.5 text-xs font-bold text-[#777777]">
+                {cloudUser
+                  ? syncState === 'syncing'
+                    ? '正在将最新练习进度同步至阿里云…'
+                    : syncState === 'error'
+                      ? '云端同步暂时失败，本机已安全保存'
+                      : lastSyncedAt
+                        ? `最近同步：${new Date(lastSyncedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · 每次练习自动默认保存`
+                        : '每次练习与错题都会自动同步至云端'
+                  : syncState === 'unavailable'
+                    ? '进度已保存在本机浏览器与 IndexedDB；访问阿里云地址即可登录跨设备同步'
+                    : '登录或注册账号后，手机和电脑自动共享单词、进度、错题和设置'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {cloudUser && onManualSync && (
+              <button
+                type="button"
+                disabled={syncState === 'syncing'}
+                onClick={onManualSync}
+                className="duo-btn duo-btn-outline flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
+                同步
+              </button>
+            )}
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className={`duo-btn px-4 py-2 text-xs ${cloudUser ? 'duo-btn-blue' : 'duo-btn-green'}`}
+              >
+                {cloudUser ? '账号管理' : syncState === 'unavailable' ? '同步说明' : '登录 / 注册'}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Mistakes Queue + Permanent Resolved Archive */}
       <section className="duo-card p-5">

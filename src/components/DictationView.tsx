@@ -51,7 +51,7 @@ const NEURAL_SENTENCES: DictationSentence[] = [
     tip: s.tip,
     badge: `Band ${s.band} 原声`,
     group: 'neural' as const,
-    audioUrl: `/audio/sentences/${s.id}.mp3`,
+    audioUrl: `${import.meta.env.BASE_URL}audio/sentences/${s.id}.mp3`,
   })),
   ...LISTENING_LABS.flatMap((lab) =>
     lab.lines.map((line, li) => ({
@@ -61,7 +61,7 @@ const NEURAL_SENTENCES: DictationSentence[] = [
       tip: `${lab.part} · ${lab.titleCn}（${line.speaker}）`,
       badge: `${lab.part} 原声`,
       group: 'neural' as const,
-      audioUrl: `/audio/listening/${lab.id}-${li}.mp3`,
+      audioUrl: `${import.meta.env.BASE_URL}audio/listening/${lab.id}-${li}.mp3`,
     })),
   ),
 ];
