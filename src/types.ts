@@ -249,4 +249,4 @@ export interface UserProgress {
   };
 }
 
-export type NavTab = 'path' | 'vocab' | 'dictation' | 'listening' | 'reading' | 'banks' | 'review' | 'resources';
+export type NavTab = 'path' | 'vocab' | 'dictation' | 'listening' | 'reading' | 'banks' | 'review' | 'resources' | 'admin';

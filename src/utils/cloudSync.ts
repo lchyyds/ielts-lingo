@@ -4,7 +4,45 @@ export interface CloudUser {
   id: string;
   username: string;
   displayName: string;
+  isAdmin?: boolean;
   createdAt: number;
+}
+
+export interface AdminOverview {
+  me: { id: string; username: string; displayName: string };
+  onlineWindowSeconds: number;
+  serverTime: number;
+  stats: {
+    totalUsers: number;
+    disabledUsers: number;
+    adminUsers: number;
+    newUsers24h: number;
+    onlineUsers: number;
+    activeUsers24h: number;
+    activeSessions: number;
+    totalSyncedXp: number;
+    totalCompletedLessons: number;
+    totalSyncedWords: number;
+  };
+}
+
+export interface AdminUserRow {
+  id: string;
+  username: string;
+  displayName: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  isOnline: boolean;
+  lastSeenAt: number;
+  createdAt: number;
+  activeSessions: number;
+  progressUpdatedAt: number;
+  xp: number;
+  streak: number;
+  completedLessons: number;
+  wordsPracticed: number;
+  mistakesCount: number;
+  resolvedMistakesCount: number;
 }
 
 export type SyncState = 'unavailable' | 'checking' | 'signed_out' | 'syncing' | 'synced' | 'error';
@@ -115,6 +153,50 @@ export async function pushCloudProgress(
   return requestJson('progress', {
     method: 'PUT',
     body: JSON.stringify({ progress }),
+  });
+}
+
+export async function sendCloudHeartbeat(): Promise<void> {
+  await requestJson('heartbeat', { method: 'POST' });
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverview> {
+  return requestJson('admin/overview', { method: 'GET', cache: 'no-store' });
+}
+
+export async function fetchAdminUsers(query = ''): Promise<{ list: AdminUserRow[]; serverTime: number }> {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+  return requestJson(`admin/users${qs}`, { method: 'GET', cache: 'no-store' });
+}
+
+export async function adminResetPassword(userId: string, newPassword: string): Promise<void> {
+  await requestJson(`admin/users/${encodeURIComponent(userId)}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ newPassword }),
+  });
+}
+
+export async function adminRevokeSessions(userId: string): Promise<{ ok: boolean; revoked: number }> {
+  return requestJson(`admin/users/${encodeURIComponent(userId)}/revoke-sessions`, {
+    method: 'POST',
+  });
+}
+
+export async function adminToggleAdmin(userId: string): Promise<{ ok: boolean; isAdmin: boolean }> {
+  return requestJson(`admin/users/${encodeURIComponent(userId)}/toggle-admin`, {
+    method: 'POST',
+  });
+}
+
+export async function adminToggleDisabled(userId: string): Promise<{ ok: boolean; disabled: boolean }> {
+  return requestJson(`admin/users/${encodeURIComponent(userId)}/toggle-disabled`, {
+    method: 'POST',
+  });
+}
+
+export async function adminDeleteUser(userId: string): Promise<void> {
+  await requestJson(`admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
   });
 }
 

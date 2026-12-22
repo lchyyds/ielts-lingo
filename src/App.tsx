@@ -12,6 +12,7 @@ import {
   Map,
   RotateCcw,
   Settings,
+  ShieldCheck,
   UserCheck,
   Volume2,
   VolumeX,
@@ -62,6 +63,7 @@ import { ReadingView } from './components/ReadingView';
 import { OpenBanksView } from './components/OpenBanksView';
 import { ReviewView } from './components/ReviewView';
 import { ResourcesView } from './components/ResourcesView';
+import { AdminView } from './components/AdminView';
 import { ExerciseRunner } from './components/ExerciseRunner';
 import { AuthModal } from './components/AuthModal';
 import {
@@ -73,6 +75,7 @@ import {
   progressHasData,
   pushCloudProgress,
   scoreProgress,
+  sendCloudHeartbeat,
   SyncState,
 } from './utils/cloudSync';
 
@@ -276,6 +279,23 @@ export default function App() {
     };
   }, [cloudUser]);
 
+  // Lightweight online presence heartbeat every 45s while tab is visible
+  useEffect(() => {
+    if (!cloudUser) return;
+    const ping = () => {
+      if (document.visibilityState === 'visible') {
+        void sendCloudHeartbeat().catch(() => {});
+      }
+    };
+    ping();
+    const t = window.setInterval(ping, 45_000);
+    document.addEventListener('visibilitychange', ping);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', ping);
+    };
+  }, [cloudUser]);
+
   const handleAuthenticated = useCallback(
     async (user: CloudUser) => {
       setCloudUser(user);
@@ -299,7 +319,8 @@ export default function App() {
     setLastSyncedAt(0);
     setSyncError('');
     setSyncState('signed_out');
-  }, []);
+    if (tab === 'admin') setTab('path');
+  }, [tab, setTab]);
 
   // Load unified 5,540-word IELTS bank via Vite content-hashed chunk (immune to SW/redirect/query bugs!)
   const loadFullVocab = useCallback(() => {
@@ -677,6 +698,20 @@ export default function App() {
               </button>
             );
           })}
+          {cloudUser?.isAdmin && (
+            <button
+              type="button"
+              onClick={() => setTab('admin')}
+              className={`flex w-full items-center gap-3.5 rounded-2xl border-2 px-4 py-3 text-sm font-extrabold transition ${
+                tab === 'admin'
+                  ? 'border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8]'
+                  : 'border-transparent text-[#1D4ED8] hover:bg-[#EFF6FF]'
+              }`}
+            >
+              <ShieldCheck className="h-5 w-5 shrink-0 stroke-[2.5] text-[#2563EB]" />
+              <span>管理后台</span>
+            </button>
+          )}
         </nav>
 
         <div className="mt-4 space-y-2">
@@ -846,6 +881,9 @@ export default function App() {
           />
         )}
         {tab === 'resources' && <ResourcesView />}
+        {tab === 'admin' && (
+          <AdminView currentUser={cloudUser} onOpenAuth={() => setAuthModalOpen(true)} />
+        )}
       </div>
 
       {/* Mobile Bottom Tab Bar — 6 core tabs including 错题 with live badge */}
@@ -907,6 +945,7 @@ export default function App() {
         onAuthenticated={handleAuthenticated}
         onLogout={handleCloudLogout}
         onManualSync={reconcileWithCloud}
+        onOpenAdmin={() => setTab('admin')}
       />
     </div>
   );

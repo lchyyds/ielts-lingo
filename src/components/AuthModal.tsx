@@ -6,6 +6,7 @@ import {
   KeyRound,
   LogOut,
   RefreshCw,
+  ShieldCheck,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ interface AuthModalProps {
   onAuthenticated: (user: CloudUser) => Promise<void>;
   onLogout: () => Promise<void>;
   onManualSync: () => Promise<void>;
+  onOpenAdmin?: () => void;
 }
 
 function formatSyncTime(ts: number): string {
@@ -48,6 +50,7 @@ export function AuthModal({
   onAuthenticated,
   onLogout,
   onManualSync,
+  onOpenAdmin,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
@@ -224,6 +227,20 @@ export function AuthModal({
                   {submitting ? '提交中…' : '确认修改'}
                 </button>
               </form>
+            )}
+
+            {user.isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAdmin();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#BFDBFE] bg-[#EFF6FF] py-2.5 text-sm font-black text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                进入管理后台（查看在线/用户）
+              </button>
             )}
 
             <button
