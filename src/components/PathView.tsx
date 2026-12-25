@@ -212,11 +212,11 @@ export function PathView({
           {LEARNING_PATH.map((unit) => {
             const unitDone = unit.lessons.filter((l) => Boolean(progress.completedLessons[l.id])).length;
             const unitPct = Math.round((unitDone / unit.lessons.length) * 100);
-            const stepH = 128;
-            const svgH = Math.max(120, (unit.lessons.length - 1) * stepH + 90);
+            const stepH = 160;
+            const svgH = Math.max(150, (unit.lessons.length - 1) * stepH + 100);
             const points = unit.lessons.map((l, idx) => ({
               x: 150 + l.nodeOffset,
-              y: 44 + idx * stepH,
+              y: 52 + idx * stepH,
             }));
             const pathD = points
               .map((pt, i) => {
@@ -305,11 +305,11 @@ export function PathView({
                       return (
                         <div
                           key={lesson.id}
-                          className="relative flex h-[128px] flex-col items-center justify-center"
+                          className="relative flex h-[160px] flex-col items-center justify-center"
                           style={{ transform: `translateX(${lesson.nodeOffset}px)` }}
                         >
                           {isCurrent && (
-                            <div className="absolute -top-5 z-20 animate-bounce">
+                            <div className="absolute -top-2 z-20 animate-bounce">
                               <div className="relative rounded-xl border-2 border-[#DCE3EC] bg-white px-3 py-1 text-[11px] font-black tracking-wide text-[#58CC02] shadow-md">
                                 开始练习
                                 <span className="absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-[#DCE3EC] bg-white" />

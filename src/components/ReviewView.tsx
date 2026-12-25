@@ -143,11 +143,11 @@ export function ReviewView({
         {/* Learning Insights: 28-day heatmap + 7-day XP bars + Skill accuracy */}
         <div className="mt-5 grid grid-cols-1 gap-6 border-t border-[#EEF2F6] pt-5 md:grid-cols-[1.1fr_1fr]">
           <div>
-            <div className="mb-2.5 flex items-center justify-between">
+            <div className="mb-4 flex items-center justify-between">
               <span className="text-xs font-black text-[#1E293B]">近 7 日经验趋势</span>
               <span className="text-[11px] font-bold text-[#94A3B8]">目标 {progress.dailyGoalXp} XP/天</span>
             </div>
-            <div className="flex h-24 items-end gap-2">
+            <div className="flex h-28 items-end gap-2 pt-2">
               {insights.last7.map((d) => {
                 const hPct = d.xp > 0 ? Math.max(10, Math.round((d.xp / insights.maxXp) * 100)) : 4;
                 const hitGoal = d.xp >= progress.dailyGoalXp;
