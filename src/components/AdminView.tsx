@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
   KeyRound,
   LogOut,
   RefreshCw,
@@ -185,6 +186,13 @@ export function AdminView({ currentUser, onOpenAuth, onBack }: AdminViewProps) {
                 返回学习
               </button>
             )}
+            <a
+              href={`${import.meta.env.BASE_URL || '/'}api/admin/backup`}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-bold text-[#475569] transition hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              备份
+            </a>
             <button
               type="button"
               onClick={() => setAutoRefresh((v) => !v)}

@@ -6,6 +6,7 @@ import {
   ReadingPassage,
   SentenceDrill,
   VocabWord,
+  WordProgress,
 } from '../types';
 import { LISTENING_LABS } from '../data/listening';
 import { READING_PASSAGES } from '../data/reading';
@@ -183,25 +184,62 @@ function makeWordDistractors(target: VocabWord, pool: VocabWord[], count = 3): V
   return picked;
 }
 
-export function buildVocabSession(words: VocabWord[], theme?: string, count = 8): ExerciseItem[] {
-  const themedPool =
-    theme && theme !== '全部'
-      ? words.filter((w) => w.t === theme)
-      : words;
-  const usable = themedPool.length >= count ? themedPool : words;
-  const withExamples = usable.filter((w) => w.ex && w.exCn);
-  const selected = shuffle(withExamples.length >= count ? withExamples : usable).slice(0, count);
+function selectWithDueWords(
+  pool: VocabWord[],
+  wordProgress: Record<string, WordProgress> | undefined,
+  count: number,
+  dueRatio = 0.3,
+): { selected: VocabWord[]; dueSet: Set<string> } {
+  const now = Date.now();
+  const dueSet = new Set<string>();
+  const dueTarget = wordProgress ? Math.max(1, Math.round(count * dueRatio)) : 0;
 
+  const dueCandidates = wordProgress
+    ? pool
+        .filter((w) => {
+          const wp = wordProgress[w.w.toLowerCase()];
+          return wp && wp.nextReview > 0 && wp.nextReview <= now;
+        })
+        .sort((a, b) => {
+          const wa = wordProgress[a.w.toLowerCase()];
+          const wb = wordProgress[b.w.toLowerCase()];
+          return (wa?.nextReview || 0) - (wb?.nextReview || 0);
+        })
+        .slice(0, dueTarget)
+    : [];
+
+  for (const w of dueCandidates) dueSet.add(w.w.toLowerCase());
+
+  const remainingNeeded = Math.max(0, count - dueCandidates.length);
+  const restPool = pool.filter((w) => !dueSet.has(w.w.toLowerCase()));
+  const withExamples = restPool.filter((w) => w.ex && w.exCn);
+  const freshCandidates = shuffle(withExamples.length >= remainingNeeded ? withExamples : restPool).slice(
+    0,
+    remainingNeeded,
+  );
+  return {
+    selected: [...dueCandidates, ...freshCandidates],
+    dueSet,
+  };
+}
+
+function buildVocabItemsFromList(
+  selected: VocabWord[],
+  allWords: VocabWord[],
+  dueSet: Set<string>,
+  themeLabel?: string,
+): ExerciseItem[] {
   const items: ExerciseItem[] = [];
   selected.forEach((word, idx) => {
-    const distractors = makeWordDistractors(word, words, 3);
+    const isDue = dueSet.has(word.w.toLowerCase());
+    const distractors = makeWordDistractors(word, allWords, 3);
     const mode = idx % 4;
     if (mode === 0) {
       const phone = word.uk || word.us;
       items.push({
         id: `v-en2cn-${word.id}`,
         kind: 'vocab-en2cn',
-        badge: '词义快选',
+        badge: isDue ? '到期复习 · 词义' : '词义快选',
         prompt: word.w,
         promptSub: phone ? `${word.p}  /${phone}/` : word.p,
         audioText: word.w,
@@ -212,12 +250,13 @@ export function buildVocabSession(words: VocabWord[], theme?: string, count = 8)
           : word.ext || `${word.w}：${word.m}`,
         sourceLabel: word.t,
         wordRef: word,
+        isDue,
       });
     } else if (mode === 1) {
       items.push({
         id: `v-cn2en-${word.id}`,
         kind: 'vocab-mcq',
-        badge: '选出正确英文',
+        badge: isDue ? '到期复习 · 选词' : '选出正确英文',
         prompt: word.m,
         promptSub: word.p,
         options: shuffle([word.w, ...distractors.map((d) => d.w)]),
@@ -230,13 +269,14 @@ export function buildVocabSession(words: VocabWord[], theme?: string, count = 8)
             : word.ext || `${word.w} ${word.m}`,
         sourceLabel: word.t,
         wordRef: word,
+        isDue,
       });
     } else if (mode === 2) {
       const phone = word.uk || word.us;
       items.push({
         id: `v-lis-${word.id}`,
         kind: 'vocab-listen',
-        badge: '听音辨词',
+        badge: isDue ? '到期复习 · 听辨' : '听音辨词',
         prompt: '点击播放真人发音，选出听到的单词释义',
         audioText: word.w,
         options: shuffle([word.m, ...distractors.map((d) => d.m)]),
@@ -244,6 +284,7 @@ export function buildVocabSession(words: VocabWord[], theme?: string, count = 8)
         explanation: `正确单词：${word.w}${phone ? ` /${phone}/` : ''}\n${word.ex ? `例句：${word.ex}` : word.ext || ''}`,
         sourceLabel: word.t,
         wordRef: word,
+        isDue,
       });
     } else {
       const phone = word.uk || word.us;
@@ -254,7 +295,7 @@ export function buildVocabSession(words: VocabWord[], theme?: string, count = 8)
       items.push({
         id: `v-spell-${word.id}`,
         kind: 'vocab-spell',
-        badge: '听音/看义拼写',
+        badge: isDue ? '到期复习 · 拼写' : '听音/看义拼写',
         prompt: word.m,
         promptSub: `${word.p} · 共 ${word.w.length} 个字母`,
         audioText: word.w,
@@ -264,6 +305,7 @@ export function buildVocabSession(words: VocabWord[], theme?: string, count = 8)
         explanation: `拼写：${word.w}${phone ? ` /${phone}/` : ''}${word.ph?.[0] ? `\n搭配：${word.ph[0][0]}（${word.ph[0][1]}）` : word.ext ? `\n拓展：${word.ext}` : ''}`,
         sourceLabel: word.t,
         wordRef: word,
+        isDue,
       });
     }
   });
@@ -283,11 +325,47 @@ export function buildVocabSession(words: VocabWord[], theme?: string, count = 8)
       })),
       answer: 'ALL_MATCHED',
       explanation: '全部配对成功！用词块联想记雅思词汇效率翻倍。',
-      sourceLabel: theme || '核心高频',
+      sourceLabel: themeLabel || '核心高频',
     });
   }
 
   return items;
+}
+
+export function buildVocabSession(
+  words: VocabWord[],
+  theme?: string,
+  count = 8,
+  wordProgress?: Record<string, WordProgress>,
+): ExerciseItem[] {
+  const themedPool =
+    theme && theme !== '全部'
+      ? words.filter((w) => w.t === theme)
+      : words;
+  const usable = themedPool.length >= count ? themedPool : words;
+  const { selected, dueSet } = selectWithDueWords(usable, wordProgress, count, 0.3);
+  return buildVocabItemsFromList(selected, words, dueSet, theme);
+}
+
+/** Builds a dedicated spaced-repetition session from overdue words (nextReview <= now). */
+export function buildDueReviewSession(
+  words: VocabWord[],
+  wordProgress: Record<string, WordProgress>,
+  count = 8,
+): ExerciseItem[] {
+  const now = Date.now();
+  const byKey = new Map<string, VocabWord>();
+  for (const w of words) byKey.set(w.w.toLowerCase(), w);
+
+  const dueKeys = Object.entries(wordProgress)
+    .filter(([k, wp]) => wp && wp.nextReview > 0 && wp.nextReview <= now && byKey.has(k))
+    .sort((a, b) => a[1].nextReview - b[1].nextReview)
+    .slice(0, count)
+    .map(([k]) => k);
+
+  const selected = dueKeys.map((k) => byKey.get(k)!);
+  const dueSet = new Set(dueKeys);
+  return buildVocabItemsFromList(selected, words, dueSet, '记忆曲线到期复习');
 }
 
 export function buildSentenceSession(unitId?: string): ExerciseItem[] {
@@ -437,9 +515,13 @@ export function buildMistakeReviewSession(mistakes: MistakeRecord[]): ExerciseIt
   return shuffle(mistakes).slice(0, 10).map((m) => m.item);
 }
 
-export function buildLessonSession(lesson: PathLesson, words: VocabWord[]): ExerciseItem[] {
+export function buildLessonSession(
+  lesson: PathLesson,
+  words: VocabWord[],
+  wordProgress?: Record<string, WordProgress>,
+): ExerciseItem[] {
   if (lesson.type === 'vocab') {
-    return buildVocabSession(words, lesson.theme, 7);
+    return buildVocabSession(words, lesson.theme, 7, wordProgress);
   }
   if (lesson.type === 'sentence') {
     return buildSentenceSession(lesson.refId);

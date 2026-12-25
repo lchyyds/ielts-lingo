@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Cloud,
@@ -33,15 +33,18 @@ import {
   archiveResolvedMistake,
   createDefaultMemory,
   createDefaultProgress,
+  getDueWordKeys,
   hydrateFromDurableBackup,
   loadProgress,
   migrateProgress,
+  recordAnswerStats,
   requestPersistentStorage,
   saveProgress,
   updateWordProgress,
   upsertMistake,
 } from './utils/storage';
 import {
+  buildDueReviewSession,
   buildLessonSession,
   buildListening179Session,
   buildListeningSession,
@@ -71,9 +74,9 @@ import {
   fetchCloudProgress,
   fetchCurrentUser,
   logoutCloud,
+  mergeProgress,
   progressHasData,
   pushCloudProgress,
-  scoreProgress,
   sendCloudHeartbeat,
   SyncState,
 } from './utils/cloudSync';
@@ -158,31 +161,39 @@ export default function App() {
     };
   }, []);
 
-  // Reconcile local & cloud progress (richest progress wins; empty cloud inherits local!)
+  // Reconcile local & cloud progress via field-level conflict-free merge (zero lost progress across devices!)
+  const lastPullAtRef = useRef(0);
   const reconcileWithCloud = useCallback(async () => {
     setSyncState('syncing');
     setSyncError('');
     try {
       const local = progressRef.current;
       const remote = await fetchCloudProgress();
+      lastPullAtRef.current = Date.now();
       const cloudMigrated = remote.progress ? migrateProgress(remote.progress) : null;
-      const localScore = scoreProgress(local);
-      const cloudScore = scoreProgress(cloudMigrated);
       const cloudHas = progressHasData(cloudMigrated);
       const localHas = progressHasData(local);
 
-      if (
-        cloudMigrated &&
-        cloudHas &&
-        (!localHas ||
-          cloudScore > localScore ||
-          (cloudScore === localScore && (remote.updatedAt || 0) > (local.lastSavedAt || 0)))
-      ) {
-        skipNextPushRef.current = true;
-        saveProgress(cloudMigrated);
-        setProgress(cloudMigrated);
-        if (cloudMigrated.memory?.lastTab) setTabState(cloudMigrated.memory.lastTab);
-        setLastSyncedAt(remote.updatedAt || Date.now());
+      if (cloudMigrated && cloudHas) {
+        const merged = localHas ? mergeProgress(local, cloudMigrated) : cloudMigrated;
+        const localStr = JSON.stringify({ ...local, lastSavedAt: 0 });
+        const cloudStr = JSON.stringify({ ...cloudMigrated, lastSavedAt: 0 });
+        const mergedStr = JSON.stringify({ ...merged, lastSavedAt: 0 });
+
+        if (mergedStr !== localStr) {
+          skipNextPushRef.current = true;
+          saveProgress(merged);
+          setProgress(merged);
+          if (!localHas && cloudMigrated.memory?.lastTab) {
+            setTabState(cloudMigrated.memory.lastTab);
+          }
+        }
+        if (mergedStr !== cloudStr) {
+          const res = await pushCloudProgress(merged);
+          setLastSyncedAt(res.updatedAt || Date.now());
+        } else {
+          setLastSyncedAt(remote.updatedAt || Date.now());
+        }
         setSyncState('synced');
       } else if (localHas || !cloudHas) {
         const res = await pushCloudProgress(local);
@@ -278,22 +289,28 @@ export default function App() {
     };
   }, [cloudUser]);
 
-  // Lightweight online presence heartbeat every 45s while tab is visible
+  // Lightweight online presence heartbeat + auto-pull merge when returning to this tab
   useEffect(() => {
     if (!cloudUser) return;
     const ping = () => {
       if (document.visibilityState === 'visible') {
         void sendCloudHeartbeat().catch(() => {});
+        if (Date.now() - lastPullAtRef.current > 15_000) {
+          void reconcileWithCloud();
+        }
       }
     };
-    ping();
-    const t = window.setInterval(ping, 45_000);
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void sendCloudHeartbeat().catch(() => {});
+      }
+    }, 45_000);
     document.addEventListener('visibilitychange', ping);
     return () => {
       window.clearInterval(t);
       document.removeEventListener('visibilitychange', ping);
     };
-  }, [cloudUser]);
+  }, [cloudUser, reconcileWithCloud]);
 
   const handleAuthenticated = useCallback(
     async (user: CloudUser) => {
@@ -346,9 +363,14 @@ export default function App() {
     loadFullVocab();
   }, [loadFullVocab]);
 
+  const dueWordKeys = useMemo(() => {
+    const known = new Set(words.map((w) => w.w.toLowerCase()));
+    return getDueWordKeys(progress.wordProgress).filter((k) => known.has(k));
+  }, [progress.wordProgress, words]);
+
   const handleStartLesson = useCallback(
     (lesson: PathLesson) => {
-      const items = buildLessonSession(lesson, words);
+      const items = buildLessonSession(lesson, words, progress.wordProgress);
       setSession({
         lessonId: lesson.id,
         title: lesson.title,
@@ -357,16 +379,26 @@ export default function App() {
         xpReward: lesson.xpReward,
       });
     },
-    [words],
+    [words, progress.wordProgress],
   );
 
   const handleQuickDrill = useCallback(
-    (kind: 'vocab' | 'sentence' | 'paraphrase' | 'listening179' | 'reading538' | 'writing100' | 'mistakes') => {
-      if (kind === 'vocab') {
+    (kind: 'vocab' | 'sentence' | 'paraphrase' | 'listening179' | 'reading538' | 'writing100' | 'mistakes' | 'due') => {
+      if (kind === 'due') {
+        const dueItems = buildDueReviewSession(words, progress.wordProgress, 8);
+        if (dueItems.length > 0) {
+          setSession({
+            title: '记忆曲线到期复习',
+            subtitle: `按遗忘顺序优先巩固最急需复习的 ${dueItems.length} 题`,
+            items: dueItems,
+            xpReward: 25,
+          });
+        }
+      } else if (kind === 'vocab') {
         setSession({
           title: '随机 8 词速练',
-          subtitle: `从 ${words.length.toLocaleString()} 词全库随机抽取`,
-          items: buildVocabSession(words, '全部', 7),
+          subtitle: `从 ${words.length.toLocaleString()} 词全库抽取（含到期复习）`,
+          items: buildVocabSession(words, '全部', 7, progress.wordProgress),
           xpReward: 25,
         });
       } else if (kind === 'sentence') {
@@ -413,19 +445,19 @@ export default function App() {
         });
       }
     },
-    [words, progress.mistakes],
+    [words, progress.mistakes, progress.wordProgress],
   );
 
   const handleStartThemeQuiz = useCallback(
     (theme: string) => {
       setSession({
         title: theme === '全部' ? '全库随机 8 词闯关' : `${theme} · 词汇闯关`,
-        subtitle: '英汉互选 + 听音辨词 + 拼写 + 连线',
-        items: buildVocabSession(words, theme, 7),
+        subtitle: '英汉互选 + 听音辨词 + 拼写 + 连线（优先到期词）',
+        items: buildVocabSession(words, theme, 7, progress.wordProgress),
         xpReward: 25,
       });
     },
-    [words],
+    [words, progress.wordProgress],
   );
 
   const handleStartListeningLab = useCallback((lab: ListeningLab) => {
@@ -456,7 +488,10 @@ export default function App() {
   // Unlimited mode: mistakes still auto-record gently, NEVER deducts hearts!
   const handleAnswerResult = useCallback((item: ExerciseItem, isCorrect: boolean) => {
     setProgress((prev) => {
-      let next = prev;
+      let next: UserProgress = {
+        ...prev,
+        ...recordAnswerStats(prev, item.kind, isCorrect),
+      };
       if (item.wordRef) {
         next = {
           ...next,
@@ -503,6 +538,7 @@ export default function App() {
         let next = addXpAndStreak(prev, stats.xpEarned, stats.accuracy >= 80 ? 10 : 5);
         if (session?.lessonId) {
           const existing = next.completedLessons[session.lessonId];
+          const nextTimes = (existing?.times || 0) + 1;
           next = {
             ...next,
             completedLessons: {
@@ -510,7 +546,8 @@ export default function App() {
               [session.lessonId]: {
                 score: stats.xpEarned,
                 bestAccuracy: Math.max(existing?.bestAccuracy || 0, stats.accuracy),
-                times: (existing?.times || 0) + 1,
+                times: nextTimes,
+                level: Math.min(5, Math.max(existing?.level || 0, nextTimes)),
               },
             },
           };
@@ -803,6 +840,7 @@ export default function App() {
         {tab === 'path' && (
           <PathView
             progress={progress}
+            dueCount={dueWordKeys.length}
             onStartLesson={handleStartLesson}
             onQuickDrill={handleQuickDrill}
             onOpenTab={setTab}

@@ -171,6 +171,29 @@ fi
 
 nginx -t && systemctl reload nginx
 
+# 5. Automated daily SQLite backup at 03:30 (zero extra packages, uses Node.js 24 built-in node:sqlite, retains 14 days)
+mkdir -p "$APP_DIR/backup"
+chmod 700 "$APP_DIR/backup"
+cat >/usr/local/bin/ieltslingo-backup.sh <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+DB="$APP_DIR/data/ieltslingo.sqlite"
+OUT_DIR="$APP_DIR/backup"
+mkdir -p "\$OUT_DIR"
+chmod 700 "\$OUT_DIR"
+if [ ! -f "\$DB" ]; then exit 0; fi
+STAMP=\$(date +%Y-%m-%d)
+OUT="\$OUT_DIR/ieltslingo-\$STAMP.sqlite"
+rm -f "\$OUT"
+/usr/bin/node -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]); db.exec(\"VACUUM INTO '\" + process.argv[2].replace(/'/g, \"''\") + \"'\"); db.close();" "\$DB" "\$OUT"
+chmod 600 "\$OUT"
+find "\$OUT_DIR" -name 'ieltslingo-*.sqlite' -type f -mtime +14 -delete
+EOF
+chmod 755 /usr/local/bin/ieltslingo-backup.sh
+echo "30 3 * * * root /usr/local/bin/ieltslingo-backup.sh" >/etc/cron.d/ieltslingo-backup
+chmod 644 /etc/cron.d/ieltslingo-backup
+/usr/local/bin/ieltslingo-backup.sh || true
+
 sleep 1
 curl -fsS "http://127.0.0.1:$PORT$BASE_PATH/api/health"
 echo ""

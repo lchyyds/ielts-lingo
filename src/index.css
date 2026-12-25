@@ -18,7 +18,8 @@
   }
 }
 
-/* Flagship Duolingo-inspired tactile 3D button system */
+/* Flagship Duolingo-inspired tactile 3D button system inside @layer components so Tailwind utilities always win */
+@layer components {
 .duo-btn {
   display: inline-flex;
   align-items: center;
@@ -147,6 +148,7 @@
   color: #b91c1c !important;
   box-shadow: 0 3px 0 #ff4b4b !important;
 }
+}
 
 /* Glossy 3D circular path node */
 .duo-node {
@@ -227,6 +229,37 @@
 
 .animate-pulse-ring {
   animation: pulseRing 2.1s infinite;
+}
+
+@keyframes comboPop {
+  0% { transform: scale(0.8); opacity: 0; }
+  55% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes correctPulse {
+  0% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0.45); }
+  100% { box-shadow: 0 0 0 14px rgba(88, 204, 2, 0); }
+}
+
+.animate-combo-pop {
+  animation: comboPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-correct-pulse {
+  animation: correctPulse 0.45s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-pop,
+  .animate-slide-up,
+  .animate-shake,
+  .animate-pulse-ring,
+  .animate-combo-pop,
+  .animate-correct-pulse {
+    animation: none !important;
+  }
 }
 
 ::-webkit-scrollbar {

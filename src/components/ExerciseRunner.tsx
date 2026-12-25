@@ -74,8 +74,11 @@ export function ExerciseRunner({
   const [builtTokens, setBuiltTokens] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<FeedbackState>('idle');
   const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const startedAtRef = useRef<number>(Date.now());
   const [showHint, setShowHint] = useState(false);
   const [showRootHint, setShowRootHint] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
@@ -211,7 +214,20 @@ export function ExerciseRunner({
     if (ok) {
       setFeedback('correct');
       setCorrectCount((c) => c + 1);
-      setCombo((c) => c + 1);
+      setCombo((c) => {
+        const next = c + 1;
+        setMaxCombo((m) => Math.max(m, next));
+        if (next === 3 || next === 5 || next === 8 || next === 12) {
+          confetti({
+            particleCount: next >= 5 ? 42 : 24,
+            spread: 58,
+            origin: { y: 0.72 },
+            scalar: 0.85,
+            colors: ['#58CC02', '#FFC800', '#1CB0F6', '#FF9600'],
+          });
+        }
+        return next;
+      });
       playSfx('correct', progress.settings.soundEnabled);
     } else {
       setFeedback('wrong');
@@ -227,6 +243,7 @@ export function ExerciseRunner({
       const accuracy = Math.round((correctCount / Math.max(1, items.length)) * 100);
       const bonus = accuracy === 100 ? 15 : accuracy >= 80 ? 8 : 0;
       const earned = xpReward + bonus;
+      setElapsedSec(Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)));
       setFinished(true);
       playSfx('complete', progress.settings.soundEnabled);
       confetti({
@@ -304,47 +321,78 @@ export function ExerciseRunner({
     const accuracy = Math.round((correctCount / Math.max(1, items.length)) * 100);
     const bonus = accuracy === 100 ? 15 : accuracy >= 80 ? 8 : 0;
     const totalXp = xpReward + bonus;
+    const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+    const ss = String(elapsedSec % 60).padStart(2, '0');
+    const headline =
+      accuracy === 100
+        ? '全对通关，太强了！'
+        : accuracy >= 80
+          ? '表现出色，手感在线！'
+          : accuracy >= 60
+            ? '稳步进步，继续冲！'
+            : '热身完成，错题已归档！';
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#FFFFFF] p-5">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#FFFFFF] p-6">
         <div className="animate-pop w-full max-w-md text-center">
           <div className="flex justify-center">
-            <OwlMascot mood="cheer" size={120} className="animate-float" />
+            <OwlMascot mood={accuracy >= 60 ? 'cheer' : 'study'} size={126} className="animate-float" />
           </div>
-          <h2 className="mt-4 text-3xl font-black text-[#FFC800]">太棒了！闯关完成！</h2>
-          <p className="mt-1 text-sm font-bold text-[#777777]">{title}</p>
+          <h2 className="mt-4 text-3xl font-black tracking-tight text-[#1E293B]">{headline}</h2>
+          <p className="mt-1.5 text-sm font-bold text-[#64748B]">{title}</p>
 
-          <div className="mt-7 grid grid-cols-3 gap-3">
-            <div className="rounded-2xl border-2 border-[#FFC800] bg-[#FFF8DC] p-3">
-              <div className="text-[11px] font-black text-[#B8860B]">获得 XP</div>
-              <div className="mt-1 flex items-center justify-center gap-1 text-2xl font-black text-[#FF9600]">
-                <Zap className="h-5 w-5 fill-[#FFC800]" />+{totalXp}
+          <div className="mt-8 grid grid-cols-4 divide-x divide-[#E2E8F0] border-y border-[#E2E8F0] py-4">
+            <div className="px-1">
+              <div className="text-[11px] font-bold text-[#94A3B8]">经验</div>
+              <div className="mt-1 flex items-center justify-center gap-0.5 text-xl font-black tabular-nums text-[#D97706]">
+                <Zap className="h-4 w-4 fill-[#FFC800] text-[#FF9600]" />+{totalXp}
               </div>
             </div>
-            <div className="rounded-2xl border-2 border-[#58CC02] bg-[#E7FAD6] p-3">
-              <div className="text-[11px] font-black text-[#3B8800]">正确率</div>
-              <div className="mt-1 text-2xl font-black text-[#46A302]">{accuracy}%</div>
+            <div className="px-1">
+              <div className="text-[11px] font-bold text-[#94A3B8]">正确率</div>
+              <div className="mt-1 text-xl font-black tabular-nums text-[#46A302]">{accuracy}%</div>
             </div>
-            <div className="rounded-2xl border-2 border-[#1CB0F6] bg-[#DDF4FF] p-3">
-              <div className="text-[11px] font-black text-[#1899D6]">答对题数</div>
-              <div className="mt-1 text-2xl font-black text-[#1899D6]">
-                {correctCount}/{items.length}
-              </div>
+            <div className="px-1">
+              <div className="text-[11px] font-bold text-[#94A3B8]">用时</div>
+              <div className="mt-1 text-xl font-black tabular-nums text-[#1899D6]">{mm}:{ss}</div>
+            </div>
+            <div className="px-1">
+              <div className="text-[11px] font-bold text-[#94A3B8]">最高连对</div>
+              <div className="mt-1 text-xl font-black tabular-nums text-[#EA580C]">{maxCombo}</div>
             </div>
           </div>
 
-          {bonus > 0 && (
-            <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#FFF0B3] px-3.5 py-1.5 text-xs font-extrabold text-[#8A6D00]">
-              <Sparkles className="h-3.5 w-3.5" /> 高分准确率额外奖励 +{bonus} XP
-            </div>
-          )}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-[#64748B]">
+            <span>答对 {correctCount} / {items.length} 题</span>
+            {bonus > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 font-extrabold text-[#B45309]">
+                <Sparkles className="h-3 w-3" /> 高分奖励 +{bonus} XP
+              </span>
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={onExit}
-            className="duo-btn duo-btn-green mt-8 w-full py-4 text-base"
-          >
-            返回继续学习
-          </button>
+          <div className="mt-8 flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                startedAtRef.current = Date.now();
+                setIndex(0);
+                setCorrectCount(0);
+                setCombo(0);
+                setMaxCombo(0);
+                setFinished(false);
+              }}
+              className="duo-btn duo-btn-outline flex-1 py-3.5 text-sm"
+            >
+              <RotateCcw className="h-4 w-4" /> 再刷一遍
+            </button>
+            <button
+              type="button"
+              onClick={onExit}
+              className="duo-btn duo-btn-green flex-[1.5] py-3.5 text-base"
+            >
+              返回继续学习
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -397,8 +445,11 @@ export function ExerciseRunner({
 
           <div className="flex shrink-0 items-center gap-2 text-sm font-black">
             {combo >= 2 && (
-              <span className="hidden animate-pop items-center gap-1 rounded-full bg-[#FFF0D1] px-2.5 py-1 text-xs font-black text-[#FF9600] sm:inline-flex">
-                {combo} 连对
+              <span
+                key={combo}
+                className="animate-combo-pop hidden items-center gap-1 rounded-full bg-[#FFF0D1] px-2.5 py-1 text-xs font-black text-[#EA580C] sm:inline-flex"
+              >
+                🔥 {combo} 连对
               </span>
             )}
             <span className="inline-flex items-center gap-1 rounded-full bg-[#E7FAD6] px-2.5 py-1 text-xs font-black text-[#3B8800]" title="无限畅练，答错不扣体力">
@@ -415,11 +466,17 @@ export function ExerciseRunner({
               {/* Badge & Title */}
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#EBF7FF] px-3 py-1 text-xs font-black text-[#1899D6]">
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-black ${
+                      current.isDue
+                        ? 'bg-[#FEF3C7] text-[#B45309]'
+                        : 'bg-[#EBF7FF] text-[#1899D6]'
+                    }`}
+                  >
                     {current.badge}
                   </span>
                   {current.sourceLabel && (
-                    <span className="text-xs font-bold text-[#999999]">{current.sourceLabel}</span>
+                    <span className="text-xs font-bold text-[#94A3B8]">{current.sourceLabel}</span>
                   )}
                 </div>
                 <span className="text-xs font-extrabold text-[#AFAFAF]">
@@ -719,6 +776,7 @@ export function ExerciseRunner({
                         <button
                           key={`${opt}-${idx}`}
                           type="button"
+                          aria-pressed={isSelected}
                           disabled={feedback !== 'idle'}
                           onClick={() => {
                             if (feedback !== 'idle') return;
@@ -726,7 +784,7 @@ export function ExerciseRunner({
                           }}
                           className={`duo-option flex min-h-[56px] items-center gap-3 px-4 py-3.5 text-left font-bold ${
                             isCorrectOpt
-                              ? 'duo-option-correct'
+                              ? 'duo-option-correct animate-correct-pulse'
                               : isWrongSelected
                                 ? 'duo-option-wrong'
                                 : isSelected
@@ -920,6 +978,7 @@ export function ExerciseRunner({
 
       {/* Bottom Docked Instant Feedback Drawer */}
       <footer
+          aria-live="polite"
           className={`pb-safe fixed inset-x-0 bottom-0 z-50 border-t-2 px-4 py-4 transition-colors duration-200 ${
             feedback === 'correct'
               ? 'animate-slide-up border-[#A8F07A] bg-[#D7FFB8]'
@@ -955,15 +1014,18 @@ export function ExerciseRunner({
             ) : (
               <>
                 <div className="flex min-w-0 items-start gap-3">
+                  <div className="relative mt-0.5 hidden shrink-0 sm:block">
+                    <OwlMascot mood={feedback === 'correct' ? 'cheer' : 'sad'} size={46} />
+                  </div>
                   <div
-                    className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white ${
+                    className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white sm:hidden ${
                       feedback === 'correct' ? 'text-[#58CC02]' : 'text-[#FF4B4B]'
                     }`}
                   >
                     {feedback === 'correct' ? (
-                      <CheckCircle2 className="h-7 w-7 stroke-[2.8]" />
+                      <CheckCircle2 className="h-6 w-6 stroke-[2.8]" />
                     ) : (
-                      <XCircle className="h-7 w-7 stroke-[2.8]" />
+                      <XCircle className="h-6 w-6 stroke-[2.8]" />
                     )}
                   </div>
                   <div className="min-w-0">

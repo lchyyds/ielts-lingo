@@ -211,6 +211,8 @@ export function scoreProgress(p: UserProgress | null | undefined): number {
   );
 }
 
+export { mergeProgress } from './progressMerge';
+
 export function progressHasData(p: UserProgress | null | undefined): boolean {
   if (!p) return false;
   return (

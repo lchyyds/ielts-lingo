@@ -1,4 +1,4 @@
-import { MistakeRecord, UserMemory, UserProgress, WordProgress } from '../types';
+import { ExerciseKind, MistakeRecord, SkillKey, UserMemory, UserProgress, WordProgress } from '../types';
 
 const STORAGE_KEY = 'ieltslingo_progress_v1';
 const BACKUP_LS_KEY = 'ieltslingo_progress_backup_v1';
@@ -6,7 +6,7 @@ const IDB_NAME = 'ieltslingo_durable_db';
 const IDB_STORE = 'snapshots';
 const HEART_REGEN_MS = 10 * 60 * 1000;
 
-export const APP_VERSION = '2.8.1';
+export const APP_VERSION = '2.9.0';
 export const SCHEMA_VERSION = 3;
 
 export function getTodayKey(): string {
@@ -55,6 +55,8 @@ export function createDefaultProgress(): UserProgress {
     wordProgress: {},
     mistakes: [],
     resolvedMistakes: [],
+    history: {},
+    skillStats: {},
     memory: createDefaultMemory(),
     settings: {
       soundEnabled: true,
@@ -82,6 +84,8 @@ export function migrateProgress(raw: Partial<UserProgress> | null | undefined): 
     wordProgress: { ...(raw.wordProgress || {}) },
     mistakes: Array.isArray(raw.mistakes) ? raw.mistakes : [],
     resolvedMistakes: Array.isArray(raw.resolvedMistakes) ? raw.resolvedMistakes : [],
+    history: pruneHistory(raw.history),
+    skillStats: { ...(raw.skillStats || {}) },
     memory: {
       ...createDefaultMemory(),
       ...(raw.memory || {}),
@@ -268,6 +272,65 @@ export function saveProgress(progress: UserProgress): void {
   }
 }
 
+export function pruneHistory(
+  history: UserProgress['history'],
+  keepDays = 90,
+): NonNullable<UserProgress['history']> {
+  if (!history || typeof history !== 'object') return {};
+  const keys = Object.keys(history).sort();
+  if (keys.length <= keepDays) return { ...history };
+  const kept: NonNullable<UserProgress['history']> = {};
+  for (const k of keys.slice(-keepDays)) {
+    kept[k] = history[k];
+  }
+  return kept;
+}
+
+export function getSkillForExerciseKind(kind: ExerciseKind): SkillKey {
+  if (kind === 'listening-mcq' || kind === 'listening-gap' || kind === 'vocab-listen') {
+    return 'listening';
+  }
+  if (kind === 'reading-tfng' || kind === 'reading-mcq' || kind === 'reading-gap') {
+    return 'reading';
+  }
+  if (kind === 'sentence-build' || kind === 'sentence-cloze') {
+    return 'sentence';
+  }
+  return 'vocab';
+}
+
+export function recordAnswerStats(
+  progress: UserProgress,
+  kind: ExerciseKind,
+  correct: boolean,
+): Pick<UserProgress, 'history' | 'skillStats'> {
+  const today = getTodayKey();
+  const prevHistory = progress.history || {};
+  const prevDay = prevHistory[today] || { xp: 0, correct: 0, total: 0 };
+  const nextHistory = pruneHistory({
+    ...prevHistory,
+    [today]: {
+      xp: prevDay.xp,
+      correct: prevDay.correct + (correct ? 1 : 0),
+      total: prevDay.total + 1,
+    },
+  });
+
+  const skill = getSkillForExerciseKind(kind);
+  const prevSkills = progress.skillStats || {};
+  const prevS = prevSkills[skill] || { correct: 0, total: 0 };
+  return {
+    history: nextHistory,
+    skillStats: {
+      ...prevSkills,
+      [skill]: {
+        correct: prevS.correct + (correct ? 1 : 0),
+        total: prevS.total + 1,
+      },
+    },
+  };
+}
+
 export function addXpAndStreak(progress: UserProgress, xpDelta: number, gemsDelta = 0): UserProgress {
   const today = getTodayKey();
   const yesterday = getYesterdayKey();
@@ -276,6 +339,8 @@ export function addXpAndStreak(progress: UserProgress, xpDelta: number, gemsDelt
     streak = progress.lastActiveDate === yesterday ? progress.streak + 1 : 1;
   }
   const todayXp = progress.todayDate === today ? progress.todayXp + xpDelta : xpDelta;
+  const prevHistory = progress.history || {};
+  const prevDay = prevHistory[today] || { xp: 0, correct: 0, total: 0 };
   return {
     ...progress,
     xp: progress.xp + xpDelta,
@@ -284,28 +349,57 @@ export function addXpAndStreak(progress: UserProgress, xpDelta: number, gemsDelt
     todayDate: today,
     streak,
     lastActiveDate: today,
+    history: pruneHistory({
+      ...prevHistory,
+      [today]: {
+        xp: prevDay.xp + xpDelta,
+        correct: prevDay.correct,
+        total: prevDay.total,
+      },
+    }),
   };
 }
+
+/** Spaced-repetition mastery schedule (levels 0–5: 10m -> 6h -> 1d -> 3d -> 7d -> 21d) */
+export const SRS_INTERVALS_MS = [
+  10 * 60 * 1000,
+  6 * 3600 * 1000,
+  24 * 3600 * 1000,
+  3 * 24 * 3600 * 1000,
+  7 * 24 * 3600 * 1000,
+  21 * 24 * 3600 * 1000,
+];
 
 export function updateWordProgress(
   map: Record<string, WordProgress>,
   wordKey: string,
   correct: boolean,
+  now = Date.now(),
 ): Record<string, WordProgress> {
-  const now = Date.now();
   const prev = map[wordKey] || { mastery: 0, nextReview: 0, lastSeen: 0, wrongCount: 0 };
-  const mastery = correct ? Math.min(3, prev.mastery + 1) : Math.max(0, prev.mastery - 1);
-  const intervals = [10 * 60 * 1000, 6 * 3600 * 1000, 24 * 3600 * 1000, 72 * 3600 * 1000];
+  const mastery = correct
+    ? Math.min(SRS_INTERVALS_MS.length - 1, prev.mastery + 1)
+    : Math.max(0, prev.mastery - 1);
   return {
     ...map,
     [wordKey]: {
       ...prev,
       mastery,
       lastSeen: now,
-      nextReview: now + intervals[mastery],
+      nextReview: now + SRS_INTERVALS_MS[mastery],
       wrongCount: correct ? prev.wrongCount : prev.wrongCount + 1,
     },
   };
+}
+
+export function getDueWordKeys(
+  map: Record<string, WordProgress>,
+  now = Date.now(),
+): string[] {
+  return Object.entries(map)
+    .filter(([, wp]) => wp && wp.nextReview > 0 && wp.nextReview <= now)
+    .sort((a, b) => a[1].nextReview - b[1].nextReview)
+    .map(([k]) => k);
 }
 
 export function upsertMistake(

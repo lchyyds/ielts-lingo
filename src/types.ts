@@ -154,6 +154,7 @@ export interface ExerciseItem {
   wordRef?: VocabWord;
   blankSentence?: string;
   hint?: string;
+  isDue?: boolean;
 }
 
 export type LessonType =
@@ -222,6 +223,19 @@ export interface UserMemory {
   spellingCursor: Record<string, number>;
 }
 
+export interface DailyHistoryEntry {
+  xp: number;
+  correct: number;
+  total: number;
+}
+
+export type SkillKey = 'vocab' | 'listening' | 'reading' | 'sentence';
+
+export interface SkillStat {
+  correct: number;
+  total: number;
+}
+
 export interface UserProgress {
   schemaVersion?: number;
   appVersion?: string;
@@ -236,10 +250,12 @@ export interface UserProgress {
   todayXp: number;
   todayDate: string;
   dailyGoalXp: number;
-  completedLessons: Record<string, { score: number; bestAccuracy: number; times: number }>;
+  completedLessons: Record<string, { score: number; bestAccuracy: number; times: number; level?: number }>;
   wordProgress: Record<string, WordProgress>;
   mistakes: MistakeRecord[];
   resolvedMistakes?: MistakeRecord[];
+  history?: Record<string, DailyHistoryEntry>;
+  skillStats?: Partial<Record<SkillKey, SkillStat>>;
   memory?: UserMemory;
   settings: {
     soundEnabled: boolean;

@@ -1,7 +1,7 @@
 import { CheckCircle2, Cloud, Download, Flame, Infinity as InfinityIcon, Play, RefreshCw, RotateCcw, Settings2, ShieldCheck, Trash2, Upload, UserCheck, Volume2, VolumeX, Zap } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { UserProgress } from '../types';
-import { APP_VERSION } from '../utils/storage';
+import { useMemo, useRef, useState } from 'react';
+import { SkillKey, UserProgress } from '../types';
+import { APP_VERSION, getTodayKey } from '../utils/storage';
 import { CloudUser, SyncState } from '../utils/cloudSync';
 import { OwlMascot } from './OwlMascot';
 
@@ -50,6 +50,37 @@ export function ReviewView({
   const masteredWords = Object.values(progress.wordProgress).filter((w) => w.mastery >= 2).length;
   const starredWords = Object.values(progress.wordProgress).filter((w) => w.starred).length;
 
+  const insights = useMemo(() => {
+    const history = progress.history || {};
+    const days28: { key: string; label: string; xp: number; correct: number; total: number }[] = [];
+    const base = new Date();
+    for (let i = 27; i >= 0; i--) {
+      const d = new Date(base);
+      d.setDate(base.getDate() - i);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const key = `${y}-${m}-${day}`;
+      const h = history[key];
+      days28.push({
+        key,
+        label: `${d.getMonth() + 1}/${d.getDate()}`,
+        xp: h?.xp || (key === progress.todayDate ? progress.todayXp : 0),
+        correct: h?.correct || 0,
+        total: h?.total || 0,
+      });
+    }
+    const last7 = days28.slice(-7);
+    const maxXp = Math.max(progress.dailyGoalXp || 50, ...last7.map((d) => d.xp), 20);
+    const skills: { key: SkillKey; label: string; color: string }[] = [
+      { key: 'vocab', label: '词汇拼写', color: '#58CC02' },
+      { key: 'listening', label: '听力理解', color: '#1CB0F6' },
+      { key: 'reading', label: '阅读定位', color: '#A560E8' },
+      { key: 'sentence', label: '学术句型', color: '#FF9600' },
+    ];
+    return { days28, last7, maxXp, skills };
+  }, [progress.history, progress.todayDate, progress.todayXp, progress.dailyGoalXp]);
+
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -83,29 +114,120 @@ export function ReviewView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-4 pb-24 pt-4 md:pb-12 md:pt-6">
-      {/* Summary Stats */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="duo-card p-4 text-center">
-          <div className="flex items-center justify-center gap-1 text-2xl font-black text-[#FF9600]">
-            <Flame className="h-6 w-6 fill-[#FF9600]" /> {progress.streak}
+      {/* Clean Hairline Summary Strip (replaces 4 boxed cards) */}
+      <section className="rounded-3xl border border-[#E2E8F0] bg-white px-5 py-5">
+        <div className="grid grid-cols-2 gap-y-4 sm:grid-cols-4 sm:divide-x sm:divide-[#EEF2F6]">
+          <div className="sm:pr-4">
+            <div className="text-xs font-semibold text-[#64748B]">连续打卡</div>
+            <div className="mt-1 flex items-center gap-1 text-2xl font-black tabular-nums text-[#EA580C]">
+              <Flame className="h-5 w-5 fill-[#FF9600] text-[#FF9600]" /> {progress.streak}
+              <span className="text-xs font-bold text-[#94A3B8]">天</span>
+            </div>
           </div>
-          <div className="mt-1 text-xs font-extrabold text-[#777777]">连续打卡天</div>
-        </div>
-        <div className="duo-card p-4 text-center">
-          <div className="flex items-center justify-center gap-1 text-2xl font-black text-[#58CC02]">
-            <Zap className="h-6 w-6 fill-[#FFC800] text-[#FF9600]" /> {progress.xp}
+          <div className="sm:px-4">
+            <div className="text-xs font-semibold text-[#64748B]">累计经验</div>
+            <div className="mt-1 flex items-center gap-1 text-2xl font-black tabular-nums text-[#46A302]">
+              <Zap className="h-5 w-5 fill-[#FFC800] text-[#FF9600]" /> {progress.xp}
+            </div>
           </div>
-          <div className="mt-1 text-xs font-extrabold text-[#777777]">总经验 XP</div>
+          <div className="sm:px-4">
+            <div className="text-xs font-semibold text-[#64748B]">已掌握词汇</div>
+            <div className="mt-1 text-2xl font-black tabular-nums text-[#0284C7]">{masteredWords}</div>
+          </div>
+          <div className="sm:pl-4">
+            <div className="text-xs font-semibold text-[#64748B]">收藏生词</div>
+            <div className="mt-1 text-2xl font-black tabular-nums text-[#7E22CE]">{starredWords}</div>
+          </div>
         </div>
-        <div className="duo-card p-4 text-center">
-          <div className="text-2xl font-black text-[#1CB0F6]">{masteredWords}</div>
-          <div className="mt-1 text-xs font-extrabold text-[#777777]">已掌握词汇</div>
+
+        {/* Learning Insights: 28-day heatmap + 7-day XP bars + Skill accuracy */}
+        <div className="mt-5 grid grid-cols-1 gap-6 border-t border-[#EEF2F6] pt-5 md:grid-cols-[1.1fr_1fr]">
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-black text-[#1E293B]">近 7 日经验趋势</span>
+              <span className="text-[11px] font-bold text-[#94A3B8]">目标 {progress.dailyGoalXp} XP/天</span>
+            </div>
+            <div className="flex h-24 items-end gap-2">
+              {insights.last7.map((d) => {
+                const hPct = d.xp > 0 ? Math.max(10, Math.round((d.xp / insights.maxXp) * 100)) : 4;
+                const hitGoal = d.xp >= progress.dailyGoalXp;
+                const isToday = d.key === getTodayKey();
+                return (
+                  <div key={d.key} className="flex flex-1 flex-col items-center gap-1.5" title={`${d.key} · ${d.xp} XP`}>
+                    <span className="text-[10px] font-bold tabular-nums text-[#94A3B8]">
+                      {d.xp > 0 ? d.xp : ''}
+                    </span>
+                    <div className="flex h-16 w-full items-end justify-center">
+                      <div
+                        className={`w-full max-w-[26px] rounded-t-lg transition-all duration-500 ${
+                          d.xp === 0
+                            ? 'bg-[#EEF2F6]'
+                            : hitGoal
+                              ? 'bg-[#58CC02]'
+                              : 'bg-[#86EFAC]'
+                        }`}
+                        style={{ height: `${hPct}%` }}
+                      />
+                    </div>
+                    <span className={`text-[10px] font-bold tabular-nums ${isToday ? 'text-[#0F172A]' : 'text-[#94A3B8]'}`}>
+                      {isToday ? '今' : d.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4">
+              <div className="mb-1.5 text-[11px] font-bold text-[#64748B]">近 28 天打卡热力</div>
+              <div className="grid grid-cols-14 gap-1">
+                {insights.days28.map((d) => {
+                  const bg =
+                    d.xp >= progress.dailyGoalXp
+                      ? '#46A302'
+                      : d.xp >= Math.round(progress.dailyGoalXp * 0.5)
+                        ? '#77DD18'
+                        : d.xp > 0
+                          ? '#C7F2A4'
+                          : '#F1F5F9';
+                  return (
+                    <div
+                      key={d.key}
+                      title={`${d.key} · ${d.xp} XP${d.total > 0 ? ` · 正确率 ${Math.round((d.correct / d.total) * 100)}%` : ''}`}
+                      className="aspect-square rounded-[4px] transition hover:scale-110"
+                      style={{ backgroundColor: bg }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-center space-y-3 border-t border-[#EEF2F6] pt-4 md:border-l md:border-t-0 md:pl-6 md:pt-0">
+            <div className="text-xs font-black text-[#1E293B]">听说读写分项正确率</div>
+            {insights.skills.map((sk) => {
+              const stat = progress.skillStats?.[sk.key];
+              const total = stat?.total || 0;
+              const pct = total > 0 ? Math.round(((stat?.correct || 0) / total) * 100) : 0;
+              return (
+                <div key={sk.key} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-[#334155]">{sk.label}</span>
+                    <span className="tabular-nums text-[#64748B]">
+                      {total > 0 ? `${pct}% (${stat?.correct}/${total})` : '待积累'}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{ width: `${total > 0 ? Math.max(4, pct) : 0}%`, backgroundColor: sk.color }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <div className="duo-card p-4 text-center">
-          <div className="text-2xl font-black text-[#CE82FF]">{starredWords}</div>
-          <div className="mt-1 text-xs font-extrabold text-[#777777]">收藏生词</div>
-        </div>
-      </div>
+      </section>
 
       {/* Cloud Account & Auto-Sync Card */}
       <section className="duo-card p-5">
